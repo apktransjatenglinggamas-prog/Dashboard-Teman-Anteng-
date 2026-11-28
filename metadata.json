@@ -1,0 +1,6 @@
+{
+  "name": "Dashboard Teman Anteng",
+  "description": "Dashboard operasional dan analitik manajemen Teman Anteng untuk BRT TransJateng KOR01 Purwokerto – Purbalingga.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
