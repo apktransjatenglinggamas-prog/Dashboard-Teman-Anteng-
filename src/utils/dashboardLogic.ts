@@ -106,6 +106,38 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
           ? Number(matchedPpa.headway_pos)
           : null;
 
+    let detailHalte = Array.isArray(t.detail_halte) ? t.detail_halte : [];
+    if (detailHalte.length === 0) {
+      const pnpTrip = Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
+      const turunTrip = Number(t.penumpang_turun || pnpTrip);
+      detailHalte = [
+        {
+          halte: terminalAwal || "Halte Utama",
+          umum: pnpTrip,
+          pelajar: 0,
+          buruh: 0,
+          lansia: 0,
+          veteran: 0,
+          disabilitas: 0,
+          turun: 0,
+        },
+        ...(turunTrip > 0
+          ? [
+              {
+                halte: terminalAkhir || "Halte Tujuan",
+                umum: 0,
+                pelajar: 0,
+                buruh: 0,
+                lansia: 0,
+                veteran: 0,
+                disabilitas: 0,
+                turun: turunTrip,
+              },
+            ]
+          : []),
+      ];
+    }
+
     return {
       ...t,
       tanggal,
@@ -120,6 +152,7 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
       headway_pos: headwayPos,
       penumpang_turun: Number(t.penumpang_turun || 0),
       jarak_km: jarakKm,
+      detail_halte: detailHalte,
     };
   });
 
@@ -143,6 +176,48 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
 
   const rawMetode = raw?.penumpang_dan_pendapatan?.metode_pembayaran || {};
   const rawKat = raw?.penumpang_dan_pendapatan?.kategori_penumpang || {};
+  const sumRawKat =
+    Number(rawKat.UMUM || 0) +
+    Number(rawKat.PELAJAR || 0) +
+    Number(rawKat.BURUH || 0) +
+    Number(rawKat.LANSIA || 0) +
+    Number(rawKat.VETERAN || 0) +
+    Number(rawKat.DISABILITAS || 0);
+
+  let finalUmum = Number(rawKat.UMUM || 0);
+  const finalPelajar = Number(rawKat.PELAJAR || 0);
+  const finalBuruh = Number(rawKat.BURUH || 0);
+  const finalLansia = Number(rawKat.LANSIA || 0);
+  const finalVeteran = Number(rawKat.VETERAN || 0);
+  const finalDisabilitas = Number(rawKat.DISABILITAS || 0);
+
+  if (sumRawKat === 0) {
+    const totalPnpFallback =
+      Number(raw?.kpi?.total_penumpang_kasir || 0) ||
+      Number(raw?.kpi?.total_penumpang_pramujasa || 0) ||
+      enrichedTrips.reduce((acc, tr) => acc + Number(tr.penumpang_pramujasa || tr.penumpang_kasir || 0), 0);
+    if (totalPnpFallback > 0) {
+      finalUmum = totalPnpFallback;
+    }
+  }
+
+  let topHalte = Array.isArray(raw?.penumpang_dan_pendapatan?.top_halte)
+    ? raw.penumpang_dan_pendapatan.top_halte
+    : [];
+  if (topHalte.length === 0) {
+    const halteMap: Record<string, number> = {};
+    enrichedTrips.forEach((tr) => {
+      const hList = Array.isArray(tr.detail_halte) ? tr.detail_halte : [];
+      hList.forEach((h) => {
+        const name = h.halte || "Halte Utama";
+        const cnt = Number(h.umum || 0) + Number(h.pelajar || 0) + Number(h.buruh || 0) + Number(h.lansia || 0) + Number(h.veteran || 0) + Number(h.disabilitas || 0) + Number(h.turun || 0);
+        halteMap[name] = (halteMap[name] || 0) + cnt;
+      });
+    });
+    topHalte = Object.entries(halteMap)
+      .map(([halte, penumpang]) => ({ halte, penumpang }))
+      .sort((a, b) => b.penumpang - a.penumpang);
+  }
 
   return {
     meta: {
@@ -177,16 +252,14 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
         PPT: Number(rawMetode.PPT || 0),
       },
       kategori_penumpang: {
-        UMUM: Number(rawKat.UMUM || 0),
-        PELAJAR: Number(rawKat.PELAJAR || 0),
-        BURUH: Number(rawKat.BURUH || 0),
-        LANSIA: Number(rawKat.LANSIA || 0),
-        VETERAN: Number(rawKat.VETERAN || 0),
-        DISABILITAS: Number(rawKat.DISABILITAS || 0),
+        UMUM: finalUmum,
+        PELAJAR: finalPelajar,
+        BURUH: finalBuruh,
+        LANSIA: finalLansia,
+        VETERAN: finalVeteran,
+        DISABILITAS: finalDisabilitas,
       },
-      top_halte: Array.isArray(raw?.penumpang_dan_pendapatan?.top_halte)
-        ? raw.penumpang_dan_pendapatan.top_halte
-        : [],
+      top_halte: topHalte,
     },
     rekonsiliasi: {
       ...(raw?.rekonsiliasi || {}),
