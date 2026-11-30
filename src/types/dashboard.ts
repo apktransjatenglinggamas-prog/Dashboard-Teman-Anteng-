@@ -43,6 +43,10 @@ export interface MasterRitRecord {
 
 export interface HalteDetail {
   halte: string;
+  nama_halte?: string;
+  halte_nama?: string;
+  id_halte?: string;
+  nama?: string;
   umum: number;
   pelajar: number;
   buruh: number;
@@ -50,6 +54,10 @@ export interface HalteDetail {
   veteran: number;
   disabilitas: number;
   turun: number;
+  total_naik?: number;
+  naik?: number;
+  penumpang?: number;
+  total_penumpang?: number;
 }
 
 export interface MetodeRincian {
@@ -71,7 +79,9 @@ export interface TripRecord {
   terminal_akhir?: string;
   arah?: string;
   jam_berangkat?: string;
+  jam_berangkat_aktual?: string;
   jam_tiba_akhir?: string;
+  jam_tiba_pramujasa?: string;
   waktu_tempuh_total?: number | null;
   pos_ppa?: string;
   jam_tiba_pos?: string;
@@ -120,9 +130,13 @@ export interface DataPpaRecord {
 export interface TopHalteItem {
   halte?: string;
   nama_halte?: string;
+  halte_nama?: string;
+  id_halte?: string;
   nama?: string;
   penumpang?: number;
   total_penumpang?: number;
+  total_naik?: number;
+  naik?: number;
   jumlah?: number;
   total?: number;
 }

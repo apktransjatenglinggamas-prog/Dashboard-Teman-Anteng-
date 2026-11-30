@@ -4,6 +4,7 @@ import type {
   DashboardData,
   DataPpaRecord,
   EnrichedTripMetrics,
+  HalteDetail,
   MasterRitRecord,
   TripBreakdown,
   TripRecord,
@@ -54,13 +55,108 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
     if (tgl && arm && rit) ppaByKey.set(`${tgl}|${arm}|${rit}`, p);
   });
 
+  const halteNameById = new Map<string, string>([
+    ["HT01", "Term. Bulupitu"],
+    ["HT02", "SPBU candimas"],
+    ["HT03", "DEPO PELITA"],
+    ["HT04", "SMP N 1 SKJ"],
+    ["HT05", "KLENTENG 1"],
+    ["HT06", "SMA N 1 SKJ 1"],
+    ["HT07", "BULOG 1"],
+    ["HT08", "BANJARSARI 1"],
+    ["HT09", "JOMPO"],
+    ["HT10", "FT UNSUD 1"],
+    ["HT11", "SMP 2 KLMANAH 1"],
+    ["HT12", "SELABAYA 1"],
+    ["HT13", "SMK YPT 1"],
+    ["HT14", "Term. PURBALINGGA"],
+    ["HT15", "INDOKORES"],
+    ["HT16", "USMAN JANATIN"],
+    ["HT17", "PMI PBG"],
+    ["HT18", "SMP 2 PBG 1"],
+    ["HT19", "MAN PBG 1"],
+    ["HT20", "KD MENJANGAN 1"],
+    ["HT21", "BOJONG 1"],
+    ["HT22", "VICTORIA"],
+    ["HT23", "SMA Bukateja 1"],
+    ["HT24", "Term. Bukateja"],
+    ["HT25", "SMA Bukateja 2"],
+    ["HT26", "VICTORIA 2"],
+    ["HT27", "BOJONG 2"],
+    ["HT28", "KD MENJANGAN 2"],
+    ["HT29", "MAN PBG 2"],
+    ["HT30", "SMP 2 PBG 2"],
+    ["HT31", "YURO"],
+    ["HT32", "Term. PURBALINGGA"],
+    ["HT33", "SMK YPT 2"],
+    ["HT34", "SELABAYA 2"],
+    ["HT35", "SMP 2 KLMANAH 2"],
+    ["HT36", "FT UNSUD 2"],
+    ["HT37", "JOMPO"],
+    ["HT38", "AKPER YAKPERMAS"],
+    ["HT39", "BANJARSARI 2"],
+    ["HT40", "BULOG 2"],
+    ["HT41", "SMA N 1 SKJ 2"],
+    ["HT42", "KLENTENG 2"],
+    ["HT43", "KANTOR POS SKJ"],
+    ["HT44", "SMP 2 SKJ"],
+    ["HT45", "UMP"],
+    ["HT46", "RS ORTHOPEDI"],
+    ["HT47", "RS MARGONO"],
+    ["HT48", "PANCURAWIS"],
+    ["HT49", "KR BAWANG 1"],
+    ["HT50", "ANDHANG 1"],
+    ["HT51", "BIOSKOP RAJAWALI 1"],
+    ["HT52", "BANK MANDIRI 1"],
+    ["HT53", "RADIO RRI"],
+    ["HT54", "SMP N 1 PWT"],
+    ["HT55", "PRATISTHA HARSA"],
+    ["HT56", "PASAR PON"],
+    ["HT57", "PASAR MANIS"],
+    ["HT58", "SMP BRUDERAN"],
+    ["HT59", "SMA N 1 PWT"],
+    ["HT60", "SMK N 2 PWT"],
+    ["HT61", "KOMBAS"],
+    ["HT62", "PASAR WAGE"],
+    ["HT63", "BIOSKOP RAJAWALI 2"],
+    ["HT64", "ANDHANG 2"],
+    ["HT65", "KR BAWANG 2"],
+    ["HT66", "Term. Bulupitu"],
+  ]);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawMasterHalte: any[] = raw?.master_halte || raw?.db_master?.master_halte || [];
+  rawMasterHalte.forEach((mh) => {
+    const idHl = String(mh.id_halte || mh.ID_HALTE || mh.kode_halte || mh.KODE_HALTE || mh.id_lokasi || mh.ID_LOKASI || "").trim().toUpperCase();
+    const nmHl = String(mh.nama_halte || mh.NAMA_HALTE || mh.halte || mh.HALTE || mh.nama_lokasi || mh.NAMA_LOKASI || "").trim();
+    if (idHl && nmHl) halteNameById.set(idHl, nmHl);
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const resolveHalteLabel = (h: any, fallbackLabel: string): string => {
+    const nama = String(h?.nama_halte || h?.NAMA_HALTE || h?.halte_nama || h?.HALTE_NAMA || "").trim();
+    if (nama) {
+      return halteNameById.get(nama.toUpperCase()) || nama;
+    }
+    const rawId = String(h?.id_halte || h?.ID_HALTE || "").trim();
+    const rawHalte = String(h?.halte || h?.HALTE || h?.nama || h?.NAMA || "").trim();
+    if (rawHalte) {
+      return halteNameById.get(rawHalte.toUpperCase()) || rawHalte;
+    }
+    if (rawId) {
+      return halteNameById.get(rawId.toUpperCase()) || rawId;
+    }
+    return fallbackLabel;
+  };
+
   const trips: TripRecord[] = (raw?.rekonsiliasi?.per_perjalanan as TripRecord[]) || [];
   const enrichedTrips: TripRecord[] = trips.map((t) => {
     const idStr = String(t.id_perjalanan || "");
     const armada = String(t.armada || "-").toUpperCase();
-    const ritMatch = idStr.match(/(R\d+)/i);
-    const korMatch = idStr.match(/^(KOR\d+)/i);
-    const dateMatch = idStr.match(/(\d{4})(\d{2})(\d{2})$/);
+    const mainIdPart = idStr.split("-GANTI-")[0] || idStr;
+    const ritMatch = mainIdPart.match(/(R\d+)/i);
+    const korMatch = mainIdPart.match(/^(KOR\d+)/i);
+    const dateMatch = mainIdPart.match(/(\d{4})(\d{2})(\d{2})$/);
     const extractedDate = dateMatch ? `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}` : "";
     const rit = String(t.rit || (ritMatch ? ritMatch[1] : "-")).toUpperCase();
     const koridor = String(t.koridor || (korMatch ? korMatch[1] : "KOR01")).toUpperCase();
@@ -72,7 +168,9 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
       armada.startsWith("LB09") ||
       armada.startsWith("LB10") ||
       armada.startsWith("LB11") ||
-      armada.startsWith("LB12");
+      armada.startsWith("LB12") ||
+      armada.startsWith("LB13") ||
+      armada.startsWith("LB14");
     const terminalAwal = String(
       t.terminal_awal || (isBulupituStart ? "BULUPITU" : "BUKATEJA")
     ).toUpperCase();
@@ -99,20 +197,38 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
         : matchedPpa?.waktu_tempuh_pos !== undefined && matchedPpa?.waktu_tempuh_pos !== null
           ? Number(matchedPpa.waktu_tempuh_pos)
           : null;
+    const rawMatchedHeadway =
+      matchedPpa?.headway_pos ??
+      matchedPpa?.HEADWAY_POS ??
+      matchedPpa?.HEADWAY ??
+      matchedPpa?.headway;
     const headwayPos =
       t.headway_pos !== undefined && t.headway_pos !== null
         ? Number(t.headway_pos)
-        : matchedPpa?.headway_pos !== undefined && matchedPpa?.headway_pos !== null
-          ? Number(matchedPpa.headway_pos)
+        : rawMatchedHeadway !== undefined &&
+            rawMatchedHeadway !== null &&
+            rawMatchedHeadway !== "" &&
+            !Number.isNaN(Number(rawMatchedHeadway))
+          ? Number(rawMatchedHeadway)
           : null;
 
-    let detailHalte = Array.isArray(t.detail_halte) ? t.detail_halte : [];
+    let detailHalte: HalteDetail[] = Array.isArray(t.detail_halte)
+      ? t.detail_halte.map((h) => {
+          const label = resolveHalteLabel(h, "Halte");
+          return {
+            ...h,
+            halte: label,
+            nama_halte: label,
+          };
+        })
+      : [];
     if (detailHalte.length === 0) {
       const pnpTrip = Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
       const turunTrip = Number(t.penumpang_turun || pnpTrip);
       detailHalte = [
         {
           halte: terminalAwal || "Halte Utama",
+          nama_halte: terminalAwal || "Halte Utama",
           umum: pnpTrip,
           pelajar: 0,
           buruh: 0,
@@ -125,6 +241,7 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
           ? [
               {
                 halte: terminalAkhir || "Halte Tujuan",
+                nama_halte: terminalAkhir || "Halte Tujuan",
                 umum: 0,
                 pelajar: 0,
                 buruh: 0,
@@ -201,21 +318,55 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
     }
   }
 
-  let topHalte = Array.isArray(raw?.penumpang_dan_pendapatan?.top_halte)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawTopHalte: any[] = Array.isArray(raw?.penumpang_dan_pendapatan?.top_halte)
     ? raw.penumpang_dan_pendapatan.top_halte
     : [];
+  const topHalteAgg: Record<string, number> = {};
+  rawTopHalte.forEach((h) => {
+    const label = resolveHalteLabel(h, "");
+    const count = Number(
+      h?.penumpang ??
+        h?.total_penumpang ??
+        h?.total_naik ??
+        h?.naik ??
+        h?.jumlah ??
+        h?.total ??
+        0
+    );
+    if (label && count > 0) {
+      topHalteAgg[label] = (topHalteAgg[label] || 0) + count;
+    }
+  });
+  let topHalte = Object.entries(topHalteAgg)
+    .map(([halte, penumpang]) => ({ halte, nama_halte: halte, penumpang }))
+    .sort((a, b) => b.penumpang - a.penumpang);
+
   if (topHalte.length === 0) {
     const halteMap: Record<string, number> = {};
     enrichedTrips.forEach((tr) => {
       const hList = Array.isArray(tr.detail_halte) ? tr.detail_halte : [];
       hList.forEach((h) => {
-        const name = h.halte || "Halte Utama";
-        const cnt = Number(h.umum || 0) + Number(h.pelajar || 0) + Number(h.buruh || 0) + Number(h.lansia || 0) + Number(h.veteran || 0) + Number(h.disabilitas || 0) + Number(h.turun || 0);
-        halteMap[name] = (halteMap[name] || 0) + cnt;
+        const name = resolveHalteLabel(h, "Halte Utama");
+        const sumKat =
+          Number(h.umum || 0) +
+          Number(h.pelajar || 0) +
+          Number(h.buruh || 0) +
+          Number(h.lansia || 0) +
+          Number(h.veteran || 0) +
+          Number(h.disabilitas || 0);
+        const naik =
+          sumKat > 0
+            ? sumKat
+            : Number(h.total_naik ?? h.naik ?? h.penumpang ?? h.total_penumpang ?? 0);
+        const cnt = naik + Number(h.turun || 0);
+        if (cnt > 0) {
+          halteMap[name] = (halteMap[name] || 0) + cnt;
+        }
       });
     });
     topHalte = Object.entries(halteMap)
-      .map(([halte, penumpang]) => ({ halte, penumpang }))
+      .map(([halte, penumpang]) => ({ halte, nama_halte: halte, penumpang }))
       .sort((a, b) => b.penumpang - a.penumpang);
   }
 
@@ -406,9 +557,10 @@ export function getDataPpaRecords(data: DashboardData): DataPpaRecord[] {
 
   return sourceList.map((rec) => {
     const idStr = String(rec.id_perjalanan || rec.ID_PERJALANAN || "");
-    const ritMatch = idStr.match(/(R\d+)/i);
-    const korMatch = idStr.match(/^(KOR\d+)/i);
-    const dateMatch = idStr.match(/(\d{4})(\d{2})(\d{2})$/);
+    const mainIdPart = idStr.split("-GANTI-")[0] || idStr;
+    const ritMatch = mainIdPart.match(/(R\d+)/i);
+    const korMatch = mainIdPart.match(/^(KOR\d+)/i);
+    const dateMatch = mainIdPart.match(/(\d{4})(\d{2})(\d{2})$/);
     const extractedDate = dateMatch ? `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}` : "";
 
     const tanggal = String(rec.tanggal || rec.TANGGAL || extractedDate || "").slice(0, 10);
@@ -458,7 +610,12 @@ export function getDataPpaRecords(data: DashboardData): DataPpaRecord[] {
     );
 
     const rawHeadway =
-      rec.headway_pos ?? rec.HEADWAY ?? rec.headway ?? tripMatch?.headway_pos ?? null;
+      rec.headway_pos ??
+      rec.HEADWAY_POS ??
+      rec.HEADWAY ??
+      rec.headway ??
+      tripMatch?.headway_pos ??
+      null;
     const headwayVal =
       rawHeadway !== null && rawHeadway !== "" && !Number.isNaN(Number(rawHeadway))
         ? Number(rawHeadway)
@@ -575,7 +732,11 @@ export function extractTripBreakdown(
       rawCat.VETERAN += Number(h.veteran || 0);
       rawCat.DISABILITAS += Number(h.disabilitas || 0);
     });
-    const sumRaw = REKAP_CATEGORIES.reduce((s, c) => s + rawCat[c], 0);
+    let sumRaw = REKAP_CATEGORIES.reduce((s, c) => s + rawCat[c], 0);
+    if (sumRaw === 0 && totalPnp > 0) {
+      rawCat.UMUM = totalPnp;
+      sumRaw = totalPnp;
+    }
     if (sumRaw > 0) {
       REKAP_CATEGORIES.forEach((c) => {
         const share = rawCat[c] / sumRaw;

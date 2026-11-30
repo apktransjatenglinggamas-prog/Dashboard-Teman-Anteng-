@@ -124,23 +124,75 @@ export function PenumpangHariIniPage({
     };
   }, [trips]);
 
-  const halteChartConfig: ChartConfiguration = useMemo(() => {
+  const halteData = useMemo(() => {
     const rawHalte = data.penumpang_dan_pendapatan?.top_halte || [];
-    const sorted = [...rawHalte]
-      .map((h) => ({
-        nama: h.halte || h.nama_halte || h.nama || "-",
-        jumlah: Number(h.penumpang || h.total_penumpang || h.jumlah || h.total || 0),
-      }))
+    const fromTopMap: Record<string, number> = {};
+    rawHalte.forEach((h) => {
+      const nama = String(
+        h.nama_halte || h.halte_nama || h.halte || h.nama || h.id_halte || ""
+      ).trim();
+      const jumlah = Number(
+        h.penumpang ??
+          h.total_penumpang ??
+          h.total_naik ??
+          h.naik ??
+          h.jumlah ??
+          h.total ??
+          0
+      );
+      if (nama && nama !== "-" && jumlah > 0) {
+        fromTopMap[nama] = (fromTopMap[nama] || 0) + jumlah;
+      }
+    });
+
+    const fromTopList = Object.entries(fromTopMap)
+      .map(([nama, jumlah]) => ({ nama, jumlah }))
       .sort((a, b) => b.jumlah - a.jumlah);
 
+    if (fromTopList.length > 0) {
+      return fromTopList;
+    }
+
+    const halteMap: Record<string, number> = {};
+    trips.forEach((tr) => {
+      const hList = Array.isArray(tr.detail_halte) ? tr.detail_halte : [];
+      hList.forEach((h) => {
+        const nama = String(
+          h.nama_halte || h.halte_nama || h.halte || h.nama || h.id_halte || ""
+        ).trim();
+        if (!nama || nama === "-") return;
+        const sumKat =
+          Number(h.umum || 0) +
+          Number(h.pelajar || 0) +
+          Number(h.buruh || 0) +
+          Number(h.lansia || 0) +
+          Number(h.veteran || 0) +
+          Number(h.disabilitas || 0);
+        const naik =
+          sumKat > 0
+            ? sumKat
+            : Number(h.total_naik ?? h.naik ?? h.penumpang ?? h.total_penumpang ?? 0);
+        const cnt = naik + Number(h.turun || 0);
+        if (cnt > 0) {
+          halteMap[nama] = (halteMap[nama] || 0) + cnt;
+        }
+      });
+    });
+
+    return Object.entries(halteMap)
+      .map(([nama, jumlah]) => ({ nama, jumlah }))
+      .sort((a, b) => b.jumlah - a.jumlah);
+  }, [data.penumpang_dan_pendapatan?.top_halte, trips]);
+
+  const halteChartConfig: ChartConfiguration = useMemo(() => {
     return {
       type: "bar",
       data: {
-        labels: sorted.map((h) => h.nama),
+        labels: halteData.map((h) => h.nama),
         datasets: [
           {
             label: "Total Penumpang",
-            data: sorted.map((h) => h.jumlah),
+            data: halteData.map((h) => h.jumlah),
             backgroundColor: "#059669",
             borderRadius: 6,
           },
@@ -153,7 +205,7 @@ export function PenumpangHariIniPage({
         scales: { y: { beginAtZero: true } },
       },
     };
-  }, [data.penumpang_dan_pendapatan?.top_halte]);
+  }, [halteData]);
 
   const semuaKendala = data.kendala_armada?.items || [];
   const kendalaHariIni = filterTanggal
@@ -161,7 +213,7 @@ export function PenumpangHariIniPage({
         (k) => !k.tanggal || String(k.tanggal).indexOf(filterTanggal) === 0
       )
     : semuaKendala;
-  const topHalteCount = (data.penumpang_dan_pendapatan?.top_halte || []).length;
+  const topHalteCount = halteData.length;
 
   return (
     <div className="space-y-6">

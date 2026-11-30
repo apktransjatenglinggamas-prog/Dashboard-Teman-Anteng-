@@ -1,9 +1,111 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DashboardData } from "../types/dashboard";
 import { fmtNum, getDataPpaRecords, getTodayISO } from "../utils/dashboardLogic";
 
 interface PencarianPerjalananPageProps {
   data: DashboardData;
+}
+
+function parseMinutesHHMM(val?: string | null): number | null {
+  const s = String(val || "").trim();
+  const m = s.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return hh * 60 + mm;
+}
+
+function parseFlexibleMinutes(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") return Number.isNaN(val) ? null : val;
+  const s = String(val).trim();
+  if (!s || s === "-" || s.toUpperCase() === "NULL") return null;
+
+  const mJamMenit = s.match(
+    /^(\d+(?:[.,]\d+)?)\s*jam(?:\s*(\d+(?:[.,]\d+)?)\s*(?:menit|mnt|min|m)?)?$/i
+  );
+  if (mJamMenit) {
+    const jVal = parseFloat(mJamMenit[1].replace(",", "."));
+    const mVal = mJamMenit[2] ? parseFloat(mJamMenit[2].replace(",", ".")) : 0;
+    if (!Number.isNaN(jVal) && !Number.isNaN(mVal)) {
+      return Math.round((jVal * 60 + mVal) * 10) / 10;
+    }
+  }
+
+  const mDur = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (mDur) {
+    const hh = parseInt(mDur[1], 10);
+    const mm = parseInt(mDur[2], 10);
+    const ss = mDur[3] ? parseInt(mDur[3], 10) : 0;
+    if (!Number.isNaN(hh) && !Number.isNaN(mm) && !Number.isNaN(ss) && mm < 60 && ss < 60) {
+      return Math.round((hh * 60 + mm + ss / 60) * 10) / 10;
+    }
+  }
+
+  const sNorm = s.replace(/,/g, ".");
+  const mNum = sNorm.match(/^([+-]?\d+(?:\.\d+)?)(?:\s*(?:menit|mnt|min|m))?$/i);
+  if (mNum) {
+    const n = parseFloat(mNum[1]);
+    return Number.isNaN(n) ? null : n;
+  }
+  return null;
+}
+
+function pickFirstFlexibleMinutes(
+  obj: Record<string, unknown> | undefined,
+  keys: string[]
+): number | null {
+  if (!obj) return null;
+  for (let i = 0; i < keys.length; i++) {
+    const parsed = parseFlexibleMinutes(obj[keys[i]]);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function formatDurasiJamMenit(menit?: number | null): string {
+  if (menit === null || menit === undefined || Number.isNaN(Number(menit))) {
+    return "-";
+  }
+  const totalMenit = Math.round(Number(menit));
+  if (totalMenit < 0) return "-";
+  if (totalMenit < 60) {
+    return `${totalMenit} menit`;
+  }
+  const jam = Math.floor(totalMenit / 60);
+  const sisaMenit = totalMenit % 60;
+  return sisaMenit > 0 ? `${jam} jam ${sisaMenit} menit` : `${jam} jam`;
+}
+
+function getMasterJarakKm(
+  armada: string,
+  rit: string,
+  termAwal: string,
+  tripJarak?: number
+): number {
+  if (tripJarak && Number(tripJarak) > 0) return Number(tripJarak);
+  const arm = String(armada || "").toUpperCase();
+  const ritNum = Number(String(rit || "").replace(/\D/g, "") || 0);
+  const isBpStartBus = [
+    "LB08",
+    "LB09",
+    "LB10",
+    "LB11",
+    "LB12",
+    "LB13",
+    "LB14",
+  ].some((prefix) => arm.startsWith(prefix));
+  if (ritNum > 0) {
+    const isEvenRit = ritNum % 2 === 0;
+    if (isBpStartBus) {
+      return isEvenRit ? 43 : 29;
+    }
+    return isEvenRit ? 29 : 43;
+  }
+  return termAwal === "BULUPITU" ? 29 : 43;
 }
 
 export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) {
@@ -17,8 +119,9 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
     const lambungSet = new Set<string>([
       "LB01", "LB02", "LB03", "LB04", "LB05", "LB06",
       "LB07", "LB08", "LB09", "LB10", "LB11", "LB12",
+      "LB13", "LB14", "LBC01",
     ]);
-    const ritSet = new Set<string>(["R01", "R02", "R03", "R04", "R05", "R06"]);
+    const ritSet = new Set<string>(["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]);
 
     trips.forEach((t) => {
       if (t.tanggal) tanggalSet.add(t.tanggal);
@@ -35,79 +138,215 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
     };
   }, [trips]);
 
-  const [tanggal, setTanggal] = useState(trips[0]?.tanggal || "2026-11-27");
-  const [koridor, setKoridor] = useState("KOR01");
+  const [tanggal, setTanggal] = useState(trips[0]?.tanggal || getTodayISO());
+  const [koridor, setKoridor] = useState(trips[0]?.koridor || "KOR01");
   const [lambung, setLambung] = useState(trips[0]?.armada || "LB01");
   const [rit, setRit] = useState(trips[0]?.rit || "R01");
+  const userChangedRef = useRef(false);
 
   useEffect(() => {
-    if (trips[0]?.tanggal && !sortedDates.includes(tanggal)) {
-      setTanggal(trips[0].tanggal);
+    if (trips.length === 0) return;
+    const first = trips[0];
+    if (!userChangedRef.current) {
+      const currentMatched = trips.some(
+        (t) =>
+          (t.tanggal === tanggal &&
+            t.koridor === koridor &&
+            t.armada === lambung &&
+            t.rit === rit) ||
+          String(t.id_perjalanan || "").toUpperCase() ===
+            `${koridor}-${lambung}${rit}${tanggal.replace(/-/g, "")}`.toUpperCase()
+      );
+      if (!currentMatched && first) {
+        if (first.tanggal) setTanggal(first.tanggal);
+        if (first.koridor) setKoridor(first.koridor);
+        if (first.armada && first.armada !== "-") setLambung(first.armada);
+        if (first.rit && first.rit !== "-") setRit(first.rit);
+        return;
+      }
     }
-    if (trips[0]?.armada && !sortedLambungs.includes(lambung)) {
-      setLambung(trips[0].armada);
+    if (first?.tanggal && !sortedDates.includes(tanggal)) {
+      setTanggal(first.tanggal);
     }
-    if (trips[0]?.rit && !sortedRits.includes(rit)) {
-      setRit(trips[0].rit);
+    if (first?.armada && !sortedLambungs.includes(lambung)) {
+      setLambung(first.armada);
     }
-  }, [trips, sortedDates, sortedLambungs, sortedRits, tanggal, lambung, rit]);
+    if (first?.rit && !sortedRits.includes(rit)) {
+      setRit(first.rit);
+    }
+  }, [trips, sortedDates, sortedLambungs, sortedRits, tanggal, koridor, lambung, rit]);
 
   const isComplete = Boolean(tanggal && koridor && lambung && rit);
   const generatedId = isComplete
     ? `${koridor}-${lambung}${rit}${tanggal.replace(/-/g, "")}`
     : "-";
 
-  const trip = useMemo(
-    () =>
-      isComplete
-        ? trips.find(
-            (t) =>
-              String(t.id_perjalanan || "").toUpperCase() === generatedId.toUpperCase() ||
-              (t.tanggal === tanggal &&
-                t.koridor === koridor &&
-                t.armada === lambung &&
-                t.rit === rit)
-          )
-        : undefined,
-    [isComplete, trips, generatedId, tanggal, koridor, lambung, rit]
-  );
+  const trip = useMemo(() => {
+    if (!isComplete) return undefined;
+    const targetUpper = generatedId.toUpperCase();
+    return (
+      trips.find(
+        (t) => String(t.id_perjalanan || "").toUpperCase() === targetUpper
+      ) ||
+      trips.find(
+        (t) =>
+          t.tanggal === tanggal &&
+          t.koridor === koridor &&
+          t.armada === lambung &&
+          t.rit === rit
+      )
+    );
+  }, [isComplete, trips, generatedId, tanggal, koridor, lambung, rit]);
 
-  const ppa = useMemo(
-    () =>
-      isComplete
-        ? ppaRecords.find(
-            (p) =>
-              String(p.id_perjalanan || "").toUpperCase() === generatedId.toUpperCase() ||
-              ((!p.tanggal || p.tanggal === tanggal) &&
-                p.armada === lambung &&
-                p.rit === rit)
-          )
-        : undefined,
-    [isComplete, ppaRecords, generatedId, tanggal, lambung, rit]
-  );
+  const effectiveTripId = String(trip?.id_perjalanan || generatedId).toUpperCase();
 
-  const isBulupituStart = ["LB08", "LB09", "LB10", "LB11", "LB12"].includes(lambung);
+  const ppa = useMemo(() => {
+    if (!isComplete) return undefined;
+    return (
+      ppaRecords.find(
+        (p) => String(p.id_perjalanan || "").toUpperCase() === effectiveTripId
+      ) ||
+      ppaRecords.find(
+        (p) => String(p.id_perjalanan || "").toUpperCase() === generatedId.toUpperCase()
+      ) ||
+      ppaRecords.find(
+        (p) =>
+          (!p.tanggal || p.tanggal === tanggal) &&
+          p.armada === lambung &&
+          p.rit === rit
+      )
+    );
+  }, [isComplete, ppaRecords, effectiveTripId, generatedId, tanggal, lambung, rit]);
+
+  const isBulupituStart = [
+    "LB08",
+    "LB09",
+    "LB10",
+    "LB11",
+    "LB12",
+    "LB13",
+    "LB14",
+  ].includes(lambung);
   const termAwal = trip?.terminal_awal || (isBulupituStart ? "BULUPITU" : "BUKATEJA");
   const termAkhir =
     trip?.terminal_akhir || (termAwal === "BULUPITU" ? "BUKATEJA" : "BULUPITU");
-  const jarakKm = trip?.jarak_km || (termAwal === "BULUPITU" ? 29 : 43);
-  const waktuPos = trip?.waktu_tempuh_pos ?? ppa?.waktu_tempuh_pos ?? null;
-  const waktuTotal = trip?.waktu_tempuh_total ?? waktuPos ?? null;
+  const jarakKm = getMasterJarakKm(lambung, rit, termAwal, trip?.jarak_km);
+
+  const jamBerangkatAktual = trip?.jam_berangkat_aktual || trip?.jam_berangkat || "";
+  const jamTibaPramujasa =
+    trip?.jam_tiba_pramujasa !== undefined
+      ? trip.jam_tiba_pramujasa
+      : trip?.jam_tiba_akhir || "";
+
+  const berangkatMin = parseMinutesHHMM(jamBerangkatAktual);
+  const tibaPramujasaMin = parseMinutesHHMM(jamTibaPramujasa);
+  const waktuTempuhHitung =
+    berangkatMin !== null && tibaPramujasaMin !== null && tibaPramujasaMin >= berangkatMin
+      ? tibaPramujasaMin - berangkatMin
+      : null;
+
+  const rawPpaMatch = useMemo(() => {
+    if (!isComplete) return undefined;
+    const anyData = data as unknown as Record<string, unknown>;
+    const rawLists: Record<string, unknown>[] = [
+      ...(Array.isArray(data.data_ppa)
+        ? (data.data_ppa as unknown as Record<string, unknown>[])
+        : []),
+      ...(Array.isArray(anyData.Data_PPA)
+        ? (anyData.Data_PPA as Record<string, unknown>[])
+        : []),
+      ...(Array.isArray(data.ketepatan_waktu?.ppa_records)
+        ? (data.ketepatan_waktu.ppa_records as unknown as Record<string, unknown>[])
+        : []),
+    ];
+    const targetEff = effectiveTripId.toUpperCase();
+    const targetGen = generatedId.toUpperCase();
+    return (
+      rawLists.find((r) => {
+        const rid = String(r.id_perjalanan || r.ID_PERJALANAN || "").trim().toUpperCase();
+        return rid === targetEff || rid === targetGen || rid.split("-GANTI-")[0] === targetEff;
+      }) ||
+      rawLists.find((r) => {
+        const rTgl = String(r.tanggal || r.TANGGAL || "").slice(0, 10);
+        const rArm = String(r.armada || r.ARMADA || r.NO_LAMBUNG || "").trim().toUpperCase();
+        const rRit = String(r.rit || r.RIT || "").trim().toUpperCase();
+        return (!rTgl || rTgl === tanggal) && rArm === lambung && rRit === rit;
+      })
+    );
+  }, [isComplete, data, effectiveTripId, generatedId, tanggal, lambung, rit]);
+
+  const rawWaktuPosFromPpa = pickFirstFlexibleMinutes(rawPpaMatch, [
+    "waktu_tempuh_pos",
+    "WAKTU_TEMPUH_POS",
+    "waktu_tempuh",
+    "WAKTU_TEMPUH",
+    "waktu_tempuh_pos_ppa",
+    "WAKTU_TEMPUH_POS_PPA",
+    "tempuh_pos_ppa",
+    "TEMPUH_POS_PPA",
+    "tempuh_pos",
+    "TEMPUH_POS",
+    "durasi_pos",
+    "DURASI_POS",
+  ]);
+  const ppaWaktuPos = parseFlexibleMinutes(ppa?.waktu_tempuh_pos);
+  const tripWaktuPos = parseFlexibleMinutes(trip?.waktu_tempuh_pos);
+  const jamTibaPosStr = ppa?.jam_tiba_pos || trip?.jam_tiba_pos || "";
+  const tibaPosMin = parseMinutesHHMM(jamTibaPosStr);
+  const waktuPosHitung =
+    berangkatMin !== null && tibaPosMin !== null && tibaPosMin >= berangkatMin
+      ? tibaPosMin - berangkatMin
+      : null;
+
+  const waktuPos =
+    (rawWaktuPosFromPpa !== null && rawWaktuPosFromPpa > 0 ? rawWaktuPosFromPpa : null) ??
+    (ppaWaktuPos !== null && ppaWaktuPos > 0 ? ppaWaktuPos : null) ??
+    (tripWaktuPos !== null && tripWaktuPos > 0 ? tripWaktuPos : null) ??
+    waktuPosHitung ??
+    rawWaktuPosFromPpa ??
+    ppaWaktuPos ??
+    tripWaktuPos ??
+    null;
+
+  const waktuTotal = waktuTempuhHitung ?? trip?.waktu_tempuh_total ?? null;
+  const menitUntukKecepatan =
+    waktuTotal !== null && Number(waktuTotal) > 0
+      ? Number(waktuTotal)
+      : waktuPos !== null && Number(waktuPos) > 0
+        ? Number(waktuPos)
+        : null;
   const gasSpeed =
     trip?.kecepatan_rata_rata !== null &&
     trip?.kecepatan_rata_rata !== undefined &&
     Number(trip.kecepatan_rata_rata) > 0
       ? Number(trip.kecepatan_rata_rata).toFixed(1)
       : null;
-  const kecepatan = gasSpeed
-    ? `${gasSpeed} km/jam`
-    : waktuPos && Number(waktuPos) > 0
-      ? `${(jarakKm / (Number(waktuPos) / 60)).toFixed(1)} km/jam`
-      : "-";
+  const kecepatan =
+    menitUntukKecepatan !== null && jarakKm > 0
+      ? `${(jarakKm / (menitUntukKecepatan / 60)).toFixed(1)} km/jam`
+      : gasSpeed
+        ? `${gasSpeed} km/jam`
+        : "-";
+
+  const rawHeadwayFromPpa = pickFirstFlexibleMinutes(rawPpaMatch, [
+    "headway_pos",
+    "HEADWAY_POS",
+    "headway",
+    "HEADWAY",
+    "headway_lambung_depan",
+    "HEADWAY_LAMBUNG_DEPAN",
+    "headway_pos_ppa",
+    "HEADWAY_POS_PPA",
+    "headway_menit",
+    "HEADWAY_MENIT",
+  ]);
+  const ppaHeadway = parseFlexibleMinutes(ppa?.headway_pos);
+  const tripHeadway = parseFlexibleMinutes(trip?.headway_pos);
   const headwayVal =
-    ppa && ppa.headway_pos !== null && ppa.headway_pos !== undefined
-      ? ppa.headway_pos
-      : trip?.headway_pos ?? null;
+    rawHeadwayFromPpa ??
+    ppaHeadway ??
+    tripHeadway ??
+    null;
 
   const detailHalte = Array.isArray(trip?.detail_halte) ? trip.detail_halte : [];
   const totalNaik =
@@ -138,6 +377,7 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
   const kendalaTrip = isComplete
     ? allKendala.filter(
         (k) =>
+          String(k.id_perjalanan || "").toUpperCase() === effectiveTripId ||
           String(k.id_perjalanan || "").toUpperCase() === generatedId.toUpperCase() ||
           (k.armada === lambung &&
             (!k.tanggal || String(k.tanggal).indexOf(tanggal) === 0))
@@ -157,7 +397,7 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
             </p>
           </div>
           <div className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30">
-            ID_PERJALANAN: {generatedId}
+            ID_PERJALANAN: {effectiveTripId}
           </div>
         </div>
 
@@ -172,7 +412,10 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
             <select
               id="searchDropdownTanggal"
               value={tanggal}
-              onChange={(e) => setTanggal(e.target.value)}
+              onChange={(e) => {
+                userChangedRef.current = true;
+                setTanggal(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-800 dark:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
             >
               <option value="">-- Pilih Tanggal --</option>
@@ -194,7 +437,10 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
             <select
               id="searchDropdownKoridor"
               value={koridor}
-              onChange={(e) => setKoridor(e.target.value)}
+              onChange={(e) => {
+                userChangedRef.current = true;
+                setKoridor(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-800 dark:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
             >
               <option value="">-- Pilih Koridor --</option>
@@ -216,7 +462,10 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
             <select
               id="searchDropdownLambung"
               value={lambung}
-              onChange={(e) => setLambung(e.target.value)}
+              onChange={(e) => {
+                userChangedRef.current = true;
+                setLambung(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-800 dark:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
             >
               <option value="">-- Pilih No Lambung --</option>
@@ -238,7 +487,10 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
             <select
               id="searchDropdownRit"
               value={rit}
-              onChange={(e) => setRit(e.target.value)}
+              onChange={(e) => {
+                userChangedRef.current = true;
+                setRit(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-800 dark:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer"
             >
               <option value="">-- Pilih Rit --</option>
@@ -265,7 +517,7 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
                 ID Perjalanan Terpilih
               </div>
               <div className="text-2xl font-mono font-bold text-slate-900 dark:text-white mt-1">
-                {generatedId}
+                {effectiveTripId}
               </div>
             </div>
             <div
@@ -298,13 +550,13 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Jam Berangkat</span>
                 <span className="font-mono font-semibold text-sky-700 dark:text-sky-400">
-                  {trip?.jam_berangkat || "-"}
+                  {jamBerangkatAktual || "-"}
                 </span>
               </div>
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Jam Tiba Akhir</span>
                 <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                  {trip?.jam_tiba_akhir || "-"}
+                  {jamTibaPramujasa || "-"}
                 </span>
               </div>
             </div>
@@ -346,13 +598,13 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Tempuh Awal – Akhir</span>
                 <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                  {waktuTotal !== null ? `${waktuTotal} Menit` : "-"}
+                  {formatDurasiJamMenit(waktuTotal)}
                 </span>
               </div>
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Tempuh Awal – Pos PPA</span>
                 <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                  {waktuPos !== null ? `${waktuPos} Menit` : "-"}
+                  {formatDurasiJamMenit(waktuPos)}
                 </span>
               </div>
             </div>
@@ -364,13 +616,13 @@ export function PencarianPerjalananPage({ data }: PencarianPerjalananPageProps) 
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Lokasi Pos PPA</span>
                 <span className="font-bold text-slate-900 dark:text-white">
-                  {trip?.pos_ppa || ppa?.pos_ppa || "-"}
+                  {ppa?.pos_ppa || trip?.pos_ppa || "-"}
                 </span>
               </div>
               <div className="text-xs flex justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Jam Tiba Pos PPA</span>
                 <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
-                  {trip?.jam_tiba_pos || ppa?.jam_tiba_pos || "-"}
+                  {ppa?.jam_tiba_pos || trip?.jam_tiba_pos || "-"}
                 </span>
               </div>
               <div className="text-xs flex justify-between">

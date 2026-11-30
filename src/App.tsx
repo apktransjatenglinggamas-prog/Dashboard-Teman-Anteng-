@@ -103,9 +103,10 @@ export default function App() {
       targetUrl: string,
       tanggal: string,
       shift: string,
-      options?: { background?: boolean }
+      options?: { background?: boolean; forceSync?: boolean }
     ) => {
       const background = Boolean(options?.background);
+      const forceSync = Boolean(options?.forceSync);
       if (background && inFlightRef.current) {
         return;
       }
@@ -131,7 +132,8 @@ export default function App() {
         const { daily, full } = await fetchDualScopeDashboardFromGas(
           targetUrl,
           tanggal,
-          shift
+          shift,
+          { forceSync }
         );
         if (reqId !== requestSeqRef.current) return;
         setDailyData(daily);
@@ -252,7 +254,10 @@ export default function App() {
           filterShift={filterShift}
           onFilterShiftChange={setFilterShift}
           onRefresh={() =>
-            loadData(apiUrl, filterTanggal, filterShift, { background: false })
+            loadData(apiUrl, filterTanggal, filterShift, {
+              background: false,
+              forceSync: true,
+            })
           }
           isLoading={isLoading}
           isSyncing={isSyncing}

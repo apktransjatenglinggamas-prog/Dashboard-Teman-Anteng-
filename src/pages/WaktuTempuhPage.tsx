@@ -17,6 +17,27 @@ interface WaktuTempuhPageProps {
   theme: ThemeMode;
 }
 
+function parseMinutesHHMM(val?: string | null): number | null {
+  if (!val) return null;
+  const m = String(val).trim().match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function getWaktuTempuhPramujasaTimer(trip?: {
+  jam_berangkat_aktual?: string;
+  jam_tiba_pramujasa?: string;
+  jam_tiba_akhir?: string;
+}): number | null {
+  if (!trip) return null;
+  const brgMin = parseMinutesHHMM(trip.jam_berangkat_aktual);
+  const tibaMin = parseMinutesHHMM(trip.jam_tiba_pramujasa || trip.jam_tiba_akhir);
+  if (brgMin !== null && tibaMin !== null && tibaMin >= brgMin) {
+    return tibaMin - brgMin;
+  }
+  return null;
+}
+
 export function WaktuTempuhPage({
   data,
   filterTanggal,
@@ -245,13 +266,18 @@ export function WaktuTempuhPage({
     const wPos = matchedTrip
       ? Number(matchedTrip.waktu_tempuh_pos ?? matchedTrip.waktu_tempuh_total ?? 0)
       : 0;
+    const calcPramujasaTimer = getWaktuTempuhPramujasaTimer(matchedTrip);
     const wTot = matchedTrip
-      ? Number(matchedTrip.waktu_tempuh_total ?? matchedTrip.waktu_tempuh_pos ?? 0)
+      ? Number(calcPramujasaTimer ?? matchedTrip.waktu_tempuh_total ?? matchedTrip.waktu_tempuh_pos ?? 0)
       : 0;
     const wUtama = wTot > 0 ? wTot : wPos;
     const jamBrg =
-      matchedMaster?.jam_berangkat || matchedTrip?.jam_berangkat || "-";
-    const jamTiba = matchedTrip?.jam_tiba_akhir || "-";
+      matchedTrip?.jam_berangkat_aktual ||
+      matchedMaster?.jam_berangkat ||
+      matchedTrip?.jam_berangkat ||
+      "-";
+    const jamTiba =
+      matchedTrip?.jam_tiba_pramujasa || matchedTrip?.jam_tiba_akhir || "-";
     const posPpa = matchedTrip?.pos_ppa || "-";
     const jamTibaPos = matchedTrip?.jam_tiba_pos || "-";
     const idPerjalanan =
@@ -284,7 +310,14 @@ export function WaktuTempuhPage({
       else if (avgPeriode === "TAHUN") pLabel = `Periode: Tahun ${avgTahun}`;
 
       const filtered = trips
-        .map((t) => computeTripMetrics(t, masterRecords))
+        .map((t) => {
+          const metrics = computeTripMetrics(t, masterRecords);
+          const calcPramujasaTimer = getWaktuTempuhPramujasaTimer(t);
+          if (calcPramujasaTimer !== null) {
+            return { ...metrics, waktuTotal: calcPramujasaTimer };
+          }
+          return metrics;
+        })
         .filter((item) => {
           if (item.waktuPos <= 0 && item.waktuTotal <= 0) return false;
           if (avgPeriode === "HARI_INI" && avgTanggal && item.tanggal !== avgTanggal)
