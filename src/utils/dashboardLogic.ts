@@ -212,6 +212,18 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
           ? Number(rawMatchedHeadway)
           : null;
 
+    // === PERBAIKAN RINCIAN KATEGORI (1): normalisasi key kategori di detail_halte ===
+    // API bisa mengirim UMUM / umum / Umum, PELAJAR / pelajar, dst.
+    // Sebelumnya hanya ...h yang dipakai, sehingga key huruf besar jadi tidak terbaca
+    // dan semua kategori dianggap 0 lalu jatuh ke UMUM.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pickCat = (h: any, key: string): number => {
+      const lower = key.toLowerCase();
+      const titled = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase();
+      const v = h?.[key] ?? h?.[lower] ?? h?.[titled];
+      return Number(v || 0);
+    };
+
     let detailHalte: HalteDetail[] = Array.isArray(t.detail_halte)
       ? t.detail_halte.map((h) => {
           const label = resolveHalteLabel(h, "Halte");
@@ -219,23 +231,39 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
             ...h,
             halte: label,
             nama_halte: label,
+            umum: pickCat(h, "UMUM"),
+            pelajar: pickCat(h, "PELAJAR"),
+            buruh: pickCat(h, "BURUH"),
+            lansia: pickCat(h, "LANSIA"),
+            veteran: pickCat(h, "VETERAN"),
+            disabilitas: pickCat(h, "DISABILITAS"),
           };
         })
       : [];
     if (detailHalte.length === 0) {
       const pnpTrip = Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
       const turunTrip = Number(t.penumpang_turun || pnpTrip);
+      // === PERBAIKAN RINCIAN KATEGORI (2): halte dummy JANGAN isi kategori ===
+      // Sebelumnya dummy ini mengisi umum = pnpTrip, sehingga extractTripBreakdown
+      // selalu mengira semua penumpang adalah UMUM dan tidak pernah memakai
+      // distribusi kategori_penumpang dari API.
+      // Sekarang kategori dummy dikosongkan (0), total penumpang disimpan di
+      // field penumpang / total_naik agar perhitungan top_halte tetap jalan.
       detailHalte = [
         {
           halte: terminalAwal || "Halte Utama",
           nama_halte: terminalAwal || "Halte Utama",
-          umum: pnpTrip,
+          umum: 0,
           pelajar: 0,
           buruh: 0,
           lansia: 0,
           veteran: 0,
           disabilitas: 0,
           turun: 0,
+          // @ts-expect-error - field bantu agar top_halte tetap bisa menghitung naik
+          penumpang: pnpTrip,
+          // @ts-expect-error - field bantu agar top_halte tetap bisa menghitung naik
+          total_naik: pnpTrip,
         },
         ...(turunTrip > 0
           ? [
@@ -709,10 +737,19 @@ export function extractTripBreakdown(
     DISABILITAS: 0,
   };
 
-  if (trip.kategori_rincian?.tunai) {
+  // === PERBAIKAN RINCIAN KATEGORI (3): kategori_rincian juga dibuat case-insensitive ===
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pickKategoriRincian = (obj: any, c: CategoryKey): number => {
+    if (!obj) return 0;
+    const lower = c.toLowerCase();
+    const titled = c.charAt(0).toUpperCase() + c.slice(1).toLowerCase();
+    return Number(obj[c] ?? obj[lower] ?? obj[titled] ?? 0);
+  };
+
+  if (trip.kategori_rincian?.tunai || trip.kategori_rincian?.nontunai) {
     REKAP_CATEGORIES.forEach((c) => {
-      katTunai[c] = Number(trip.kategori_rincian?.tunai?.[c] || 0);
-      katNonTunai[c] = Number(trip.kategori_rincian?.nontunai?.[c] || 0);
+      katTunai[c] = pickKategoriRincian(trip.kategori_rincian?.tunai, c);
+      katNonTunai[c] = pickKategoriRincian(trip.kategori_rincian?.nontunai, c);
     });
   } else {
     const detailHalte = Array.isArray(trip.detail_halte) ? trip.detail_halte : [];
@@ -733,9 +770,26 @@ export function extractTripBreakdown(
       rawCat.DISABILITAS += Number(h.disabilitas || 0);
     });
     let sumRaw = REKAP_CATEGORIES.reduce((s, c) => s + rawCat[c], 0);
+    // === PERBAIKAN RINCIAN KATEGORI (4): pakai distribusi global DULU, baru fallback UMUM ===
+    // Sebelumnya: kalau sumRaw === 0 langsung rawCat.UMUM = totalPnp,
+    // sehingga cabang globalDist.kategori_penumpang di bawah tidak pernah jalan (dead code).
+    // Sekarang: kalau detail_halte tidak punya kategori, pakai proporsi
+    // kategori_penumpang dari API. Hanya kalau itu juga kosong, baru ke UMUM.
     if (sumRaw === 0 && totalPnp > 0) {
-      rawCat.UMUM = totalPnp;
-      sumRaw = totalPnp;
+      if (globalDist?.kategori_penumpang) {
+        const gk = globalDist.kategori_penumpang;
+        const sumGk = REKAP_CATEGORIES.reduce((s, c) => s + Number(gk[c] || 0), 0);
+        if (sumGk > 0) {
+          REKAP_CATEGORIES.forEach((c) => {
+            rawCat[c] = Number(gk[c] || 0);
+          });
+          sumRaw = sumGk;
+        }
+      }
+      if (sumRaw === 0) {
+        rawCat.UMUM = totalPnp;
+        sumRaw = totalPnp;
+      }
     }
     if (sumRaw > 0) {
       REKAP_CATEGORIES.forEach((c) => {
