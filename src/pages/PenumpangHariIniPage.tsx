@@ -39,17 +39,58 @@ export function PenumpangHariIniPage({
 
   const katMap = data.penumpang_dan_pendapatan?.kategori_penumpang;
   const pnpItems = useMemo(() => {
-    let sumKat = 0;
-    const list = REKAP_CATEGORIES.map((cat) => {
-      const val = Number(katMap?.[cat] || 0);
-      sumKat += val;
-      return { cat, val };
-    });
-    if (sumKat === 0 && totalPnp > 0) {
-      list[0].val = totalPnp;
+    const list = REKAP_CATEGORIES.map((cat) => ({
+      cat,
+      val: Number((katMap as any)?.[cat] || 0),
+    }));
+    let sumKat = list.reduce((a, b) => a + b.val, 0);
+    // FIX: jangan pernah lempar semua ke UMUM (list[0]) kalau katMap 0.
+    // Hitung ulang dari kategori_rincian + detail_halte per trip.
+    if (sumKat === 0) {
+      const agg: Record<string, number> = {};
+      REKAP_CATEGORIES.forEach((c) => (agg[c] = 0));
+      trips.forEach((t: any) => {
+        const kr = t.kategori_rincian;
+        if (kr) {
+          const tunai = kr.tunai || {};
+          const nontunai = kr.nontunai || {};
+          const manual = kr.manual || {};
+          REKAP_CATEGORIES.forEach((c) => {
+            agg[c] +=
+              Number(tunai[c] || 0) + Number(nontunai[c] || 0) + Number(manual[c] || 0);
+          });
+        }
+        const hList = Array.isArray(t.detail_halte) ? t.detail_halte : [];
+        // Hanya pakai detail_halte kalau kategori_rincian trip ini kosong,
+        // supaya tidak double-count.
+        const krSum = kr
+          ? REKAP_CATEGORIES.reduce(
+              (a, c) =>
+                a +
+                Number((kr.tunai || {})[c] || 0) +
+                Number((kr.nontunai || {})[c] || 0) +
+                Number((kr.manual || {})[c] || 0),
+              0
+            )
+          : 0;
+        if (krSum === 0) {
+          hList.forEach((h: any) => {
+            agg["UMUM"] += Number(h.umum || 0);
+            agg["PELAJAR"] += Number(h.pelajar || 0);
+            agg["BURUH"] += Number(h.buruh || 0);
+            agg["LANSIA"] += Number(h.lansia || 0);
+            agg["VETERAN"] += Number(h.veteran || 0);
+            agg["DISABILITAS"] += Number(h.disabilitas || 0);
+          });
+        }
+      });
+      list.forEach((item) => {
+        item.val = agg[item.cat] || 0;
+      });
     }
+    // Kalau dari semua sumber tetap 0, biarkan 0. JANGAN isi list[0] = totalPnp.
     return list;
-  }, [katMap, totalPnp]);
+  }, [katMap, trips]);
 
   const totalKatPnp = pnpItems.reduce((acc, item) => acc + item.val, 0) || 1;
   const avgTarifEfektif =
@@ -217,7 +258,6 @@ export function PenumpangHariIniPage({
 
   return (
     <div className="space-y-6">
-      {/* 1. Tiga Kartu Metrik Utama */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-[#111827] p-5 rounded-xl border border-slate-200 dark:border-slate-800">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -323,7 +363,6 @@ export function PenumpangHariIniPage({
         </div>
       </div>
 
-      {/* 2. Grafik Perolehan Penumpang per Lambung / Armada */}
       <div className="bg-white dark:bg-[#111827] p-5 rounded-xl border border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -336,7 +375,6 @@ export function PenumpangHariIniPage({
         <ChartCanvas config={armadaChartConfig} theme={theme} />
       </div>
 
-      {/* 3 & 4. Peringkat Pramujasa */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -435,7 +473,6 @@ export function PenumpangHariIniPage({
         </div>
       </div>
 
-      {/* 5. Total Penumpang per Halte */}
       <div className="bg-white dark:bg-[#111827] p-5 rounded-xl border border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -454,7 +491,6 @@ export function PenumpangHariIniPage({
         )}
       </div>
 
-      {/* 6. Kendala Armada Hari Ini */}
       <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
