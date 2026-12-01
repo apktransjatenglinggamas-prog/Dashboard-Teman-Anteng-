@@ -258,22 +258,6 @@ export function RekapitulasiPage({ data, filterTanggal }: RekapitulasiPageProps)
 
   return (
     <div className="space-y-6">
-      {/* ===== DEBUG KATEGORI - HAPUS SETELAH SELESAI DEBUG ===== */}
-      <div className="bg-yellow-50 p-5 rounded-xl border border-yellow-300 text-xs space-y-1">
-        <div className="font-bold">DEBUG KATEGORI DARI API:</div>
-        <div>UMUM: {data.penumpang_dan_pendapatan?.kategori_penumpang?.UMUM}</div>
-        <div>PELAJAR: {data.penumpang_dan_pendapatan?.kategori_penumpang?.PELAJAR}</div>
-        <div>BURUH: {data.penumpang_dan_pendapatan?.kategori_penumpang?.BURUH}</div>
-        <div>LANSIA: {data.penumpang_dan_pendapatan?.kategori_penumpang?.LANSIA}</div>
-        <div>VETERAN: {data.penumpang_dan_pendapatan?.kategori_penumpang?.VETERAN}</div>
-        <div>DISABILITAS: {data.penumpang_dan_pendapatan?.kategori_penumpang?.DISABILITAS}</div>
-        <div>Jumlah Trip: {trips.length}</div>
-        <div>Trip ke-1 tanggal: {trips[0]?.tanggal}</div>
-        <div>Trip ke-1 detail_halte: {JSON.stringify(trips[0]?.detail_halte)?.slice(0, 600)}</div>
-        <div>Trip ke-1 kategori_rincian: {JSON.stringify((trips[0] as any)?.kategori_rincian)?.slice(0, 600)}</div>
-        <div>Breakdown ke-1: {JSON.stringify(parsedTrips[0])?.slice(0, 600)}</div>
-      </div>
-      {/* ===== AKHIR DEBUG ===== */}
 
       {/* Filter Rekapitulasi */}
       <div className="bg-white dark:bg-[#111827] p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
