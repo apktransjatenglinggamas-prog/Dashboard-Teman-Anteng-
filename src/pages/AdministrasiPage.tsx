@@ -25,6 +25,7 @@ import {
   type PramujasaChannelBreakdown,
 } from "../utils/exportReports";
 import { ADMIN_NAV_ITEMS } from "../components/AdminSidebar";
+import { PerubahanTugasPanel } from "../components/PerubahanTugasPanel";
 
 interface AdministrasiPageProps {
   activePage: AdminPageKey;
@@ -33,6 +34,7 @@ interface AdministrasiPageProps {
   startDate: string;
   endDate: string;
   isLoading: boolean;
+  onSelectPage?: (page: AdminPageKey) => void;
   onRegisterExporters?: (handlers: {
     excel: () => void;
     pdf: () => void;
@@ -168,6 +170,7 @@ export function AdministrasiPage({
   startDate,
   endDate,
   isLoading,
+  onSelectPage,
 }: AdministrasiPageProps) {
   const [shiftFilter, setShiftFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -394,6 +397,55 @@ export function AdministrasiPage({
           { label: "Total Trip", value: fmtNum(rows.length) },
           { label: "Total Penumpang Naik", value: fmtNum(sumNaik) },
           { label: "Total Penumpang Turun", value: fmtNum(sumTurun) },
+        ],
+      };
+    }
+
+    if (activePage === "data-absensi") {
+      const columns: ExportColumnDef<GenericRow>[] = [
+        { key: "no", header: "No", width: 6, align: "center", format: "number" },
+        { key: "id_absen", header: "ID Absen", width: 22 },
+        { key: "tanggal", header: "Tanggal", width: 13 },
+        { key: "jam", header: "Jam", width: 10 },
+        { key: "id_petugas", header: "ID Petugas", width: 14 },
+        { key: "nama_petugas", header: "Nama Petugas", width: 24 },
+        { key: "role", header: "Role / Jabatan", width: 16 },
+        { key: "status_kehadiran", header: "Status Kehadiran", width: 18 },
+        { key: "keterangan", header: "Keterangan", width: 24 },
+      ];
+
+      const absensiItems = data.absensi?.items || [];
+      const rows: GenericRow[] = [];
+      let hadirCount = 0;
+
+      for (const item of absensiItems) {
+        if (!matchesDateRange(item.tanggal, startDate, endDate)) continue;
+        const statusStr = String(item.status_kehadiran || "HADIR").toUpperCase();
+        const candidate: GenericRow = {
+          no: rows.length + 1,
+          id_absen: item.id_absen || "-",
+          tanggal: item.tanggal || "-",
+          jam: item.jam || "-",
+          id_petugas: item.id_petugas || "-",
+          nama_petugas: item.nama_petugas || "-",
+          role: item.role || "-",
+          status_kehadiran: statusStr,
+          keterangan: item.keterangan || "-",
+        };
+        if (!filterBySearchAndShift(candidate)) continue;
+        rows.push(candidate);
+        if (statusStr.includes("HADIR") || statusStr.includes("AKTIF")) {
+          hadirCount += 1;
+        }
+      }
+
+      return {
+        columns,
+        rows,
+        fileNameBase: `laporan_absensi_${startDate || "all"}_${endDate || "all"}`,
+        summaryMetrics: [
+          { label: "Total Catatan Absen", value: fmtNum(rows.length) },
+          { label: "Kehadiran Valid", value: fmtNum(hadirCount) },
         ],
       };
     }
@@ -819,6 +871,22 @@ export function AdministrasiPage({
     }
     return { yearLabel: yr, monthLabel: periodLabel };
   }, [endDate, periodLabel, startDate]);
+
+  if (
+    activePage === "perubahan-tugas-form" ||
+    activePage === "perubahan-tugas-riwayat"
+  ) {
+    return (
+      <PerubahanTugasPanel
+        mode={activePage === "perubahan-tugas-form" ? "form" : "riwayat"}
+        data={data}
+        user={user}
+        startDate={startDate}
+        endDate={endDate}
+        onNavigate={onSelectPage}
+      />
+    );
+  }
 
   const activeRowCount =
     activePage === "penjualan-pramujasa"

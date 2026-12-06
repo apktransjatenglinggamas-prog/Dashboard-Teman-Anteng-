@@ -314,6 +314,7 @@ export default function App() {
               startDate={adminStartDate}
               endDate={adminEndDate}
               isLoading={isLoading}
+              onSelectPage={setAdminPage}
             />
           </main>
 

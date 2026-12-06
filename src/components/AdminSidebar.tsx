@@ -73,6 +73,12 @@ export const ADMIN_NAV_ITEMS: {
     section: "database",
   },
   {
+    key: "data-absensi",
+    label: "Tarik Data Absensi (Daftar Hadir)",
+    subtitle: "Laporan rekap kehadiran petugas (Pramudi, Pramujasa, Timer, PPA, PPT, Kasir) dari DB_ABSENSI",
+    section: "database",
+  },
+  {
     key: "perubahan-tugas-form",
     label: "Form Pengajuan",
     subtitle: "Formulir pengajuan tukar shift, lambung, off & role (Ekspor Excel & PDF)",

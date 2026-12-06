@@ -801,3 +801,331 @@ export function exportLaporanPenjualanPramujasaPdf(
 
   doc.save(options.fileName.endsWith(".pdf") ? options.fileName : `${options.fileName}.pdf`);
 }
+
+// ============================================================================
+// EXPORT SURAT PERMOHONAN / FORM PENGAJUAN PERUBAHAN TUGAS (TUKAR SHIFT / ROLE)
+// ============================================================================
+
+export interface FormTukerRoleExportInput {
+  fileName: string;
+  noTransaksi: string;
+  tanggalPengajuan: string;
+  pihak1Nama: string;
+  pihak1Jabatan: string;
+  pihak2Nama: string;
+  pihak2Jabatan: string;
+  jenisPenukaran: string;
+  tglAsal: string;
+  waktuAsal: string;
+  lambungAsal: string;
+  tglPengganti: string;
+  waktuPengganti: string;
+  lambungPengganti: string;
+  alasan: string;
+  statusPersetujuan: string;
+  exportedBy?: string;
+}
+
+export async function exportFormTukerRoleExcel(
+  input: FormTukerRoleExportInput
+): Promise<void> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = input.exportedBy || "Dashboard Teman Anteng";
+  wb.created = new Date();
+
+  // Sheet 1: FORM_TUKAR_ROLE (Surat Permohonan Resmi)
+  const wsForm = wb.addWorksheet("FORM_TUKAR_ROLE");
+
+  wsForm.mergeCells("A1:C1");
+  const t1 = wsForm.getCell("A1");
+  t1.value = "FORM / TUKAR OFF / TUKAR SHIFT / TUKAR ROLE";
+  t1.font = { name: "Calibri", size: 14, bold: true, color: { argb: "FF0F172A" } };
+  t1.alignment = { horizontal: "center", vertical: "middle" };
+  wsForm.getRow(1).height = 26;
+
+  wsForm.mergeCells("A2:C2");
+  const t2 = wsForm.getCell("A2");
+  t2.value = "BRT TRANSJATENG KORIDOR 01 PURWOKERTO – PURBALINGGA";
+  t2.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF0284C7" } };
+  t2.alignment = { horizontal: "center", vertical: "middle" };
+  wsForm.getRow(2).height = 20;
+
+  const formRows: Array<[string, string]> = [
+    ["No. Transaksi", input.noTransaksi || "-"],
+    ["Tanggal Pengajuan", input.tanggalPengajuan || "-"],
+    ["Jenis Penukaran", input.jenisPenukaran || "-"],
+    ["Status Persetujuan", input.statusPersetujuan || "DIAJUKAN"],
+    ["Pihak Pertama (Nama)", input.pihak1Nama || "-"],
+    ["Pihak Pertama (Jabatan)", input.pihak1Jabatan || "-"],
+    ["Jadwal Semula — Hari / Tanggal", input.tglAsal || "-"],
+    ["Jadwal Semula — Waktu / Shift", input.waktuAsal || "-"],
+    ["Jadwal Semula — Lambung", input.lambungAsal || "-"],
+    ["Jadwal Menjadi — Hari / Tanggal", input.tglPengganti || "-"],
+    ["Jadwal Menjadi — Waktu / Shift", input.waktuPengganti || "-"],
+    ["Jadwal Menjadi — Lambung", input.lambungPengganti || "-"],
+    ["Pihak Kedua (Nama)", input.pihak2Nama || "-"],
+    ["Pihak Kedua (Jabatan)", input.pihak2Jabatan || "-"],
+    ["Alasan Perubahan Tugas", input.alasan || "-"],
+  ];
+
+  let curRow = 4;
+  formRows.forEach(([label, val]) => {
+    const r = wsForm.getRow(curRow);
+    r.height = 22;
+    const cLabel = r.getCell(1);
+    cLabel.value = label;
+    cLabel.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF1E293B" } };
+    cLabel.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+
+    wsForm.mergeCells(curRow, 2, curRow, 3);
+    const cVal = r.getCell(2);
+    cVal.value = val;
+    cVal.font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
+
+    [1, 2, 3].forEach((colIdx) => {
+      r.getCell(colIdx).border = {
+        top: { style: "thin", color: { argb: "FFCBD5E1" } },
+        bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } },
+      };
+    });
+    curRow += 1;
+  });
+
+  curRow += 2;
+  const sigHeader = wsForm.getRow(curRow);
+  sigHeader.height = 20;
+  ["Pihak Pertama", "Pihak Kedua", "Admin Kasir / Kantor"].forEach((title, idx) => {
+    const cell = sigHeader.getCell(idx + 1);
+    cell.value = title;
+    cell.font = { name: "Calibri", size: 10, bold: true };
+    cell.alignment = { horizontal: "center", vertical: "middle" };
+  });
+
+  curRow += 4;
+  const sigLine = wsForm.getRow(curRow);
+  sigLine.height = 20;
+  [
+    `( ${input.pihak1Nama || "............................."} )`,
+    `( ${input.pihak2Nama || "............................."} )`,
+    "( ............................. )",
+  ].forEach((nameLine, idx) => {
+    const cell = sigLine.getCell(idx + 1);
+    cell.value = nameLine;
+    cell.font = { name: "Calibri", size: 10, bold: true };
+    cell.alignment = { horizontal: "center", vertical: "middle" };
+  });
+
+  curRow += 3;
+  wsForm.mergeCells(curRow, 1, curRow, 3);
+  const koorTitle = wsForm.getCell(curRow, 1);
+  koorTitle.value = "Menyetujui, Koordinator Layanan";
+  koorTitle.font = { name: "Calibri", size: 10, bold: true };
+  koorTitle.alignment = { horizontal: "center" };
+
+  curRow += 4;
+  wsForm.mergeCells(curRow, 1, curRow, 3);
+  const koorSign = wsForm.getCell(curRow, 1);
+  koorSign.value = "( ........................................... )";
+  koorSign.font = { name: "Calibri", size: 10, bold: true };
+  koorSign.alignment = { horizontal: "center" };
+
+  wsForm.getColumn(1).width = 30;
+  wsForm.getColumn(2).width = 28;
+  wsForm.getColumn(3).width = 28;
+
+  // Sheet 2: DATA_TUKER_ROLE (Database Table - 15 Kolom)
+  const wsData = wb.addWorksheet("DATA_TUKER_ROLE");
+  const dbHeaders = [
+    "No Transaksi",
+    "Tanggal Pengajuan",
+    "Pihak 1 (Nama)",
+    "Pihak 1 (Jabatan)",
+    "Pihak 2 (Nama)",
+    "Pihak 2 (Jabatan)",
+    "Jenis Penukaran",
+    "Tgl Asal",
+    "Waktu Asal",
+    "Lambung Asal",
+    "Tgl Pengganti",
+    "Waktu Pengganti",
+    "Lambung Pengganti",
+    "Alasan",
+    "Status Persetujuan",
+  ];
+  const dbValues = [
+    input.noTransaksi || "-",
+    input.tanggalPengajuan || "-",
+    input.pihak1Nama || "-",
+    input.pihak1Jabatan || "-",
+    input.pihak2Nama || "-",
+    input.pihak2Jabatan || "-",
+    input.jenisPenukaran || "-",
+    input.tglAsal || "-",
+    input.waktuAsal || "-",
+    input.lambungAsal || "-",
+    input.tglPengganti || "-",
+    input.waktuPengganti || "-",
+    input.lambungPengganti || "-",
+    input.alasan || "-",
+    input.statusPersetujuan || "DIAJUKAN",
+  ];
+
+  const hRow = wsData.getRow(1);
+  hRow.height = 24;
+  const vRow = wsData.getRow(2);
+  vRow.height = 20;
+
+  dbHeaders.forEach((h, idx) => {
+    const hc = hRow.getCell(idx + 1);
+    hc.value = h;
+    hc.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+    hc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F172A" } };
+    hc.alignment = { vertical: "middle", horizontal: "left" };
+
+    const vc = vRow.getCell(idx + 1);
+    vc.value = dbValues[idx];
+    vc.font = { name: "Calibri", size: 10 };
+    vc.alignment = { vertical: "middle", horizontal: "left" };
+
+    wsData.getColumn(idx + 1).width = 20;
+  });
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  downloadBlob(
+    blob,
+    input.fileName.endsWith(".xlsx") ? input.fileName : `${input.fileName}.xlsx`
+  );
+}
+
+export function exportFormTukerRolePdf(input: FormTukerRoleExportInput): void {
+  const escapeHtml = (val: unknown) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(input.fileName)}</title>
+<style>
+  @page { size: A4 portrait; margin: 16mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #0f172a; line-height: 1.5; margin: 0; padding: 12px; }
+  .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 14px; }
+  .header h1 { font-size: 15px; margin: 0; letter-spacing: 0.4px; color: #0f172a; }
+  .header p { font-size: 11px; margin: 3px 0 0; color: #0284c7; font-weight: bold; }
+  .meta-bar { display: flex; justify-content: space-between; font-size: 10px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 10px; border-radius: 4px; margin-bottom: 12px; }
+  table.grid { width: 100%; border-collapse: collapse; margin: 10px 0 14px; }
+  table.grid th, table.grid td { border: 1px solid #94a3b8; padding: 6px 8px; font-size: 10.5px; }
+  table.grid th { background: #f1f5f9; text-align: left; width: 28%; }
+  .reason-box { border: 1px solid #94a3b8; background: #f8fafc; padding: 8px 10px; border-radius: 4px; min-height: 44px; margin-bottom: 16px; font-size: 10.5px; }
+  .sig-grid { width: 100%; border-collapse: collapse; margin-top: 18px; }
+  .sig-grid td { width: 33.33%; text-align: center; vertical-align: top; padding: 4px; font-size: 10.5px; }
+  .sig-space { height: 50px; }
+  .koor-box { text-align: center; margin-top: 20px; font-size: 10.5px; }
+  .btn-print { margin-bottom: 16px; padding: 8px 16px; background: #0284c7; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+  @media print { .btn-print { display: none; } }
+</style>
+</head>
+<body>
+  <button class="btn-print" onclick="window.print()">Cetak / Simpan PDF</button>
+
+  <div class="header">
+    <h1>FORM / TUKAR OFF / TUKAR SHIFT / TUKAR ROLE</h1>
+    <p>BRT TRANSJATENG KORIDOR 01 PURWOKERTO – PURBALINGGA</p>
+  </div>
+
+  <div class="meta-bar">
+    <span><strong>No. Transaksi:</strong> ${escapeHtml(input.noTransaksi || "-")}</span>
+    <span><strong>Tanggal Pengajuan:</strong> ${escapeHtml(input.tanggalPengajuan || "-")}</span>
+    <span><strong>Jenis:</strong> ${escapeHtml(input.jenisPenukaran || "-")}</span>
+    <span><strong>Status:</strong> ${escapeHtml(input.statusPersetujuan || "DIAJUKAN")}</span>
+  </div>
+
+  <p>Dengan hormat,<br/>Saya yang bertanda tangan di bawah ini (<strong>Pihak Pertama / Pemohon</strong>):</p>
+  <table class="grid">
+    <tr><th>Nama</th><td>${escapeHtml(input.pihak1Nama || "-")}</td></tr>
+    <tr><th>Jabatan</th><td>${escapeHtml(input.pihak1Jabatan || "-")}</td></tr>
+  </table>
+
+  <p>Bersama ini mengajukan permohonan <strong>${escapeHtml(input.jenisPenukaran || "Perubahan Tugas")}</strong> dengan rincian:</p>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th style="width:24%;">Jadwal</th>
+        <th style="width:26%;">Hari / Tanggal</th>
+        <th style="width:24%;">Waktu / Shift</th>
+        <th style="width:26%;">Lambung</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Semula (Asal)</strong></td>
+        <td>${escapeHtml(input.tglAsal || "-")}</td>
+        <td>${escapeHtml(input.waktuAsal || "-")}</td>
+        <td>${escapeHtml(input.lambungAsal || "-")}</td>
+      </tr>
+      <tr>
+        <td><strong>Menjadi (Pengganti)</strong></td>
+        <td>${escapeHtml(input.tglPengganti || "-")}</td>
+        <td>${escapeHtml(input.waktuPengganti || "-")}</td>
+        <td>${escapeHtml(input.lambungPengganti || "-")}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Bersama rekan kerja saya (<strong>Pihak Kedua / Rekan Pengganti</strong>):</p>
+  <table class="grid">
+    <tr><th>Nama</th><td>${escapeHtml(input.pihak2Nama || "-")}</td></tr>
+    <tr><th>Jabatan</th><td>${escapeHtml(input.pihak2Jabatan || "-")}</td></tr>
+  </table>
+
+  <p><strong>Alasan permohonan perubahan tugas:</strong></p>
+  <div class="reason-box">${escapeHtml(input.alasan || "-")}</div>
+
+  <p>Demikian surat pengajuan permohonan perubahan jam kerja/tugas ini saya sampaikan. Atas perhatian dan pengertiannya saya ucapkan terima kasih.</p>
+
+  <table class="sig-grid">
+    <tr>
+      <td>
+        <div><strong>Pihak Pertama</strong></div>
+        <div class="sig-space"></div>
+        <div>( <strong>${escapeHtml(input.pihak1Nama || ".............................")}</strong> )</div>
+      </td>
+      <td>
+        <div><strong>Pihak Kedua</strong></div>
+        <div class="sig-space"></div>
+        <div>( <strong>${escapeHtml(input.pihak2Nama || ".............................")}</strong> )</div>
+      </td>
+      <td>
+        <div><strong>Admin Kasir / Kantor</strong></div>
+        <div class="sig-space"></div>
+        <div>( ............................. )</div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="koor-box">
+    <div><strong>Menyetujui,</strong></div>
+    <div><strong>Koordinator Layanan</strong></div>
+    <div class="sig-space"></div>
+    <div>( ........................................... )</div>
+  </div>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "width=920,height=800");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+}
+

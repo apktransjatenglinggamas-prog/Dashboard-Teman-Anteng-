@@ -26,7 +26,8 @@ var CONFIG = {
     PPA: "12Lf1tvm4KwZXRc3JjPFWAFK3FMjY820-",
     KASIR: "1Ko3ak2y0Z37QjODRT-0jFGP9KbhQcZX8",
     LOST_FOUND: "1oMeBzywFwU0K-C-fAPlW4TNr2M6k2_oz",
-    DB_OPERASIONAL: "1BFjIHX4Y3V9F-BqjpDrRZIFHNSJ21b-K"
+    DB_OPERASIONAL: "1BFjIHX4Y3V9F-BqjpDrRZIFHNSJ21b-K",
+    DB_ABSENSI: "1KbBfIfthyR4BzIK00ncigm_yAtg5LNxq"
   },
   PRAMUJASA_ROOT_FOLDER_ID: "1CJaFx8jYijN9S3hGkuVFqRJibW09Q_RP",
   SHEETS: {
@@ -55,7 +56,9 @@ var CONFIG = {
     KASIR: ["DATA_KASIR", "DB_KASIR", "KASIR"],
     PPT: ["DATA_PPT", "DB_PPT", "PPT"],
     DETAIL_PPT: ["DETAIL_PPT"],
-    LOST_FOUND: ["DB_LOSTFOUND", "DATA_LOST_FOUND", "DB_LOST_FOUND", "LOST_FOUND", "LOSTFOUND"]
+    LOST_FOUND: ["DB_LOSTFOUND", "DATA_LOST_FOUND", "DB_LOST_FOUND", "LOST_FOUND", "LOSTFOUND"],
+    ABSENSI: ["DAFTAR_HADIR", "DB_ABSENSI", "ABSENSI"],
+    DATA_TUKER_ROLE: ["DATA_TUKER_ROLE", "TUKER_ROLE", "TUKAR_ROLE"]
   },
   TARGET: {
     PENUMPANG_HARIAN: 5000,
@@ -305,6 +308,13 @@ function doGet(e) {
       });
     }
 
+    if (action === "tukerRole.get") {
+      return jsonResponse_({
+        status: "success",
+        data: getTukerRoleData_()
+      });
+    }
+
     if (action === "getDashboardData" || action === "dashboard.get") {
       return jsonResponse_({
         status: "success",
@@ -340,6 +350,10 @@ function doPost(e) {
 
     if (action === "manifest.updateRitStatus") {
       return jsonResponse_(handleUpdateRitStatus_(payload));
+    }
+
+    if (action === "tukerRole.save") {
+      return jsonResponse_(handleTukerRoleSave_(payload));
     }
 
     if (action === "auth.login") {
@@ -3651,4 +3665,76 @@ function upsertByKeyColumn_(sheet, defaultHeaders, keyColName, records, preserve
 
   return { inserted: inserted, updated: updated, total: existingRows.length };
 }
+
+var TUKER_ROLE_HEADERS = [
+  "NO_TRANSAKSI",
+  "TANGGAL_PENGAJUAN",
+  "PIHAK1_NAMA",
+  "PIHAK1_JABATAN",
+  "PIHAK2_NAMA",
+  "PIHAK2_JABATAN",
+  "JENIS_PENUKARAN",
+  "TGL_ASAL",
+  "WAKTU_ASAL",
+  "LAMBUNG_ASAL",
+  "TGL_PENGGANTI",
+  "WAKTU_PENGGANTI",
+  "LAMBUNG_PENGGANTI",
+  "ALASAN",
+  "STATUS_PERSETUJUAN",
+  "CREATED_AT",
+  "CREATED_BY"
+];
+
+function getTukerRoleData_() {
+  var ss = openReadOnlySpreadsheet_(CONFIG.SPREADSHEET_IDS.DB_OPERASIONAL);
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CONFIG.SHEETS.DATA_TUKER_ROLE[0]);
+  if (!sheet) return [];
+  return readSheetObjects_(ss, CONFIG.SHEETS.DATA_TUKER_ROLE, false);
+}
+
+function handleTukerRoleSave_(payload) {
+  var noTransaksi = trimStr_(payload.no_transaksi || payload.NO_TRANSAKSI || "").toUpperCase();
+  if (!noTransaksi) {
+    return { status: "error", message: "no_transaksi wajib diisi." };
+  }
+
+  var ss = openReadOnlySpreadsheet_(CONFIG.SPREADSHEET_IDS.DB_OPERASIONAL);
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetName = CONFIG.SHEETS.DATA_TUKER_ROLE[0];
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(TUKER_ROLE_HEADERS);
+  }
+
+  var record = {
+    NO_TRANSAKSI: noTransaksi,
+    TANGGAL_PENGAJUAN: normalizeDateStr_(payload.tanggal_pengajuan || payload.TANGGAL_PENGAJUAN || ""),
+    PIHAK1_NAMA: trimStr_(payload.pihak1_nama || payload.PIHAK1_NAMA || ""),
+    PIHAK1_JABATAN: trimStr_(payload.pihak1_jabatan || payload.PIHAK1_JABATAN || ""),
+    PIHAK2_NAMA: trimStr_(payload.pihak2_nama || payload.PIHAK2_NAMA || ""),
+    PIHAK2_JABATAN: trimStr_(payload.pihak2_jabatan || payload.PIHAK2_JABATAN || ""),
+    JENIS_PENUKARAN: trimStr_(payload.jenis_penukaran || payload.JENIS_PENUKARAN || "TUKAR SHIFT").toUpperCase(),
+    TGL_ASAL: normalizeDateStr_(payload.tgl_asal || payload.TGL_ASAL || ""),
+    WAKTU_ASAL: trimStr_(payload.waktu_asal || payload.WAKTU_ASAL || ""),
+    LAMBUNG_ASAL: trimStr_(payload.lambung_asal || payload.LAMBUNG_ASAL || "").toUpperCase(),
+    TGL_PENGGANTI: normalizeDateStr_(payload.tgl_pengganti || payload.TGL_PENGGANTI || ""),
+    WAKTU_PENGGANTI: trimStr_(payload.waktu_pengganti || payload.WAKTU_PENGGANTI || ""),
+    LAMBUNG_PENGGANTI: trimStr_(payload.lambung_pengganti || payload.LAMBUNG_PENGGANTI || "").toUpperCase(),
+    ALASAN: trimStr_(payload.alasan || payload.ALASAN || ""),
+    STATUS_PERSETUJUAN: trimStr_(payload.status_persetujuan || payload.STATUS_PERSETUJUAN || "DIAJUKAN").toUpperCase(),
+    CREATED_AT: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm:ss"),
+    CREATED_BY: trimStr_(payload.created_by || payload.CREATED_BY || "USER")
+  };
+
+  var res = upsertRecordsToSheet_(sheet, [record], "NO_TRANSAKSI", TUKER_ROLE_HEADERS, true);
+  return {
+    status: "success",
+    message: "Data tuker role berhasil disimpan (" + (res.inserted > 0 ? "Baru" : "Diperbarui") + ")",
+    data: record
+  };
+}
+
 

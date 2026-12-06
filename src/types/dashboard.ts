@@ -9,7 +9,41 @@ export type AdminPageKey =
   | "data-pramujasa"
   | "data-ppa"
   | "data-ppt"
-  | "data-lostfound";
+  | "data-lostfound"
+  | "data-absensi"
+  | "perubahan-tugas-form"
+  | "perubahan-tugas-riwayat";
+
+export interface AbsensiRecord {
+  id_absen?: string;
+  tanggal?: string;
+  jam?: string;
+  id_petugas?: string;
+  nama_petugas?: string;
+  role?: string;
+  status_kehadiran?: string;
+  keterangan?: string;
+}
+
+export interface TukerRoleRecord {
+  no_transaksi: string;
+  tanggal_pengajuan: string;
+  pihak1_nama: string;
+  pihak1_jabatan: string;
+  pihak2_nama: string;
+  pihak2_jabatan: string;
+  jenis_penukaran: string;
+  tgl_asal: string;
+  waktu_asal: string;
+  lambung_asal: string;
+  tgl_pengganti: string;
+  waktu_pengganti: string;
+  lambung_pengganti: string;
+  alasan: string;
+  status_persetujuan: string;
+  created_at?: string;
+  created_by?: string;
+}
 
 export type PageKey =
   | "penumpang"
@@ -204,6 +238,7 @@ export interface DashboardData {
   };
   master_rit: MasterRitRecord[];
   data_operasional?: DataOperasionalRow[];
+  data_tuker_role?: TukerRoleRecord[];
   timer_by_trip?: Record<
     string,
     {
@@ -288,6 +323,9 @@ export interface DashboardData {
   };
   lost_found: {
     items: LostFoundItem[];
+  };
+  absensi?: {
+    items: AbsensiRecord[];
   };
 }
 

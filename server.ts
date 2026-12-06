@@ -177,7 +177,30 @@ async function startServer() {
     KASIR: "1Ko3ak2y0Z37QjODRT-0jFGP9KbhQcZX8",
     LOST_FOUND: "1oMeBzywFwU0K-C-fAPlW4TNr2M6k2_oz",
     DB_OPERASIONAL: "1BFjIHX4Y3V9F-BqjpDrRZIFHNSJ21b-K",
+    DB_ABSENSI: "1KbBfIfthyR4BzIK00ncigm_yAtg5LNxq",
   } as const;
+
+  const TUKER_ROLE_FILE = path.resolve(__dirname, "data", "tuker_role.json");
+  function loadLocalTukerRoles(): Record<string, string>[] {
+    try {
+      if (fs.existsSync(TUKER_ROLE_FILE)) {
+        const raw = fs.readFileSync(TUKER_ROLE_FILE, "utf-8");
+        return JSON.parse(raw);
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+  function saveLocalTukerRoles(roles: Record<string, string>[]) {
+    try {
+      const dir = path.dirname(TUKER_ROLE_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(TUKER_ROLE_FILE, JSON.stringify(roles, null, 2), "utf-8");
+    } catch {
+      // ignore
+    }
+  }
 
   const sheetCache = new Map<string, { expiresAt: number; rows: Record<string, string>[] }>();
   const SHEET_CACHE_TTL_MS = 15_000;
@@ -665,6 +688,8 @@ async function startServer() {
         pptRows,
         detailPptRows,
         lostFoundRows,
+        absensiRows,
+        tukerRoleRows,
       ] = await Promise.all([
         fetchSheetCsvRows(SHEET_IDS.MASTER_DB, "MASTER_HALTE", "ID_HALTE"),
         fetchSheetCsvRows(SHEET_IDS.MASTER_DB, "MASTER_RIT", "ID_RIT"),
@@ -685,6 +710,8 @@ async function startServer() {
         fetchRowsFromFolderCandidates(FOLDER_IDS.PPT, ["DATA_PPT", "DB_PPT", "PPT"], "ID_PPT_TRANSAKSI", undefined, dates),
         fetchRowsFromFolderCandidates(FOLDER_IDS.PPT, ["DETAIL_PPT"], "ID_DETAIL", undefined, dates),
         fetchRowsFromFolderCandidates(FOLDER_IDS.LOST_FOUND, ["DB_LOSTFOUND", "DATA_LOST_FOUND", "DB_LOST_FOUND", "LOST_FOUND", "LOSTFOUND"], "ID_BARANG", undefined, dates),
+        fetchRowsFromFolderCandidates(FOLDER_IDS.DB_ABSENSI, ["DAFTAR_HADIR", "DB_ABSENSI", "ABSENSI"], "ID_ABSEN", undefined, dates),
+        fetchRowsFromFolderCandidates(FOLDER_IDS.DB_OPERASIONAL, ["DATA_TUKER_ROLE", "TUKER_ROLE", "TUKAR_ROLE"], "NO_TRANSAKSI", undefined, dates),
       ]);
 
       const detailDatesSet = new Set<string>(dates);
@@ -1354,6 +1381,54 @@ async function startServer() {
         });
       }
 
+      const absensiItems = [];
+      for (const r of absensiRows) {
+        const idAbsen = (r.ID_ABSEN || r.ID_ABEN || "").trim();
+        if (!idAbsen || idAbsen.toUpperCase() === "ID_ABSEN") continue;
+        const tglAbs = normDateStr(r.TANGGAL || r.CREATED_AT || "");
+        if (dateSet.size > 0 && tglAbs && !dateSet.has(tglAbs)) continue;
+        absensiItems.push({
+          id_absen: idAbsen,
+          tanggal: tglAbs,
+          jam: normTime(r.JAM || r.WAKTU || ""),
+          id_petugas: (r.ID_PETUGAS || r.USERNAME || "").trim().toUpperCase(),
+          nama_petugas: (r.NAMA_PETUGAS || r.NAMA || "").trim(),
+          role: (r.ROLE || r.JABATAN || "").trim().toUpperCase(),
+          status_kehadiran: (r.STATUS_KEHADIRAN || r.STATUS || "HADIR").trim().toUpperCase(),
+          keterangan: (r.KETERANGAN || "").trim(),
+        });
+      }
+
+      const localRoles = loadLocalTukerRoles();
+      const tukerRoleMap = new Map<string, Record<string, string>>();
+      for (const r of tukerRoleRows) {
+        const noTrx = (r.NO_TRANSAKSI || r.ID_TRANSAKSI || "").trim().toUpperCase();
+        if (!noTrx || noTrx === "NO_TRANSAKSI") continue;
+        const tglP = normDateStr(r.TANGGAL_PENGAJUAN || r.TANGGAL || "");
+        tukerRoleMap.set(noTrx, {
+          no_transaksi: noTrx,
+          tanggal_pengajuan: tglP,
+          pihak1_nama: (r.PIHAK1_NAMA || r.PIHAK_1_NAMA || r.PEMOHON || "").trim(),
+          pihak1_jabatan: (r.PIHAK1_JABATAN || r.PIHAK_1_JABATAN || r.JABATAN_PEMOHON || "").trim(),
+          pihak2_nama: (r.PIHAK2_NAMA || r.PIHAK_2_NAMA || r.PENGGANTI || "").trim(),
+          pihak2_jabatan: (r.PIHAK2_JABATAN || r.PIHAK_2_JABATAN || r.JABATAN_PENGGANTI || "").trim(),
+          jenis_penukaran: (r.JENIS_PENUKARAN || r.JENIS || "TUKAR SHIFT").trim().toUpperCase(),
+          tgl_asal: normDateStr(r.TGL_ASAL || r.TANGGAL_ASAL || ""),
+          waktu_asal: (r.WAKTU_ASAL || "").trim(),
+          lambung_asal: (r.LAMBUNG_ASAL || "").trim().toUpperCase(),
+          tgl_pengganti: normDateStr(r.TGL_PENGGANTI || r.TANGGAL_PENGGANTI || ""),
+          waktu_pengganti: (r.WAKTU_PENGGANTI || "").trim(),
+          lambung_pengganti: (r.LAMBUNG_PENGGANTI || "").trim().toUpperCase(),
+          alasan: (r.ALASAN || r.KETERANGAN || "").trim(),
+          status_persetujuan: (r.STATUS_PERSETUJUAN || r.STATUS || "DIAJUKAN").trim().toUpperCase(),
+        });
+      }
+      for (const lr of localRoles) {
+        const noTrx = String(lr.no_transaksi || "").trim().toUpperCase();
+        if (noTrx) tukerRoleMap.set(noTrx, lr);
+      }
+      const dataTukerRole = Array.from(tukerRoleMap.values());
+
       res.json({
         status: "success",
         master_halte: masterHalte,
@@ -1373,9 +1448,39 @@ async function startServer() {
         data_ppt: dataPpt,
         data_ppa: dataPpa,
         lost_found: lostFoundItems,
+        absensi: { items: absensiItems },
+        data_tuker_role: dataTukerRole,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Gagal memuat data spreadsheet.";
+      res.status(500).json({ status: "error", message });
+    }
+  });
+
+  app.get("/api/perubahan-tugas", (_req, res) => {
+    try {
+      const roles = loadLocalTukerRoles();
+      res.json({ status: "success", data: roles });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal memuat data perubahan tugas.";
+      res.status(500).json({ status: "error", message });
+    }
+  });
+
+  app.post("/api/perubahan-tugas", (req, res) => {
+    try {
+      const payload = req.body || {};
+      const noTrx = String(payload.no_transaksi || "").trim().toUpperCase();
+      if (!noTrx) {
+        res.status(400).json({ status: "error", message: "no_transaksi wajib diisi." });
+        return;
+      }
+      const existing = loadLocalTukerRoles();
+      const updated = [payload, ...existing.filter((r) => String(r.no_transaksi || "").trim().toUpperCase() !== noTrx)];
+      saveLocalTukerRoles(updated);
+      res.json({ status: "success", message: "Pengajuan perubahan tugas berhasil disimpan.", data: payload });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Gagal menyimpan pengajuan perubahan tugas.";
       res.status(500).json({ status: "error", message });
     }
   });
