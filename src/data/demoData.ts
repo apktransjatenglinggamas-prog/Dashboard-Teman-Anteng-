@@ -42,6 +42,11 @@ export const PAGE_META: Record<PageKey, { title: string; subtitle: string }> = {
     subtitle:
       "Ringkasan realtime hari ini, perolehan lambung, performa pramujasa, halte, dan kendala armada.",
   },
+  manifest: {
+    title: "Data Manifest & Operasional",
+    subtitle:
+      "Pengaturan jadwal pola operasional, penugasan kru harian, generate ID_PERJALANAN ke DATA_OPERASIONAL, dan kendali pembatalan rit.",
+  },
   pencarian: {
     title: "Pencarian ID Perjalanan",
     subtitle:

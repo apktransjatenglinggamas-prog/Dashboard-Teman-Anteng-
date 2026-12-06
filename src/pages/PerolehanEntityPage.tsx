@@ -4,8 +4,10 @@ import type { DashboardData } from "../types/dashboard";
 import {
   fmtNum,
   fmtRp,
+  getDataOperasionalRecords,
   getTodayISO,
   getTripPassengerCount,
+  resolvePramudiFromOperasional,
 } from "../utils/dashboardLogic";
 
 interface PerolehanEntityPageProps {
@@ -59,7 +61,21 @@ export function PerolehanEntityPage({
   filterTanggal,
 }: PerolehanEntityPageProps) {
   const copy = LABELS[entityType];
-  const trips = data.rekonsiliasi?.per_perjalanan || [];
+  const rawTrips = data.rekonsiliasi?.per_perjalanan || [];
+  const operasionalRecords = useMemo(() => getDataOperasionalRecords(data), [data]);
+  const trips = useMemo(() => {
+    if (entityType !== "pramudi") return rawTrips;
+    return rawTrips.map((t) => ({
+      ...t,
+      pramudi: resolvePramudiFromOperasional(operasionalRecords, {
+        id_perjalanan: t.id_perjalanan,
+        tanggal: t.tanggal,
+        armada: t.armada,
+        rit: t.rit,
+        fallback: t.pramudi,
+      }),
+    }));
+  }, [rawTrips, operasionalRecords, entityType]);
   const todayRef = filterTanggal || getTodayISO();
 
   const { entityList, tahunList } = useMemo(() => {
@@ -67,14 +83,23 @@ export function PerolehanEntityPage({
     const tahunSet = new Set<string>(["2025", "2026", "2027"]);
     trips.forEach((t) => {
       const val = String(t[entityType] || "").trim();
-      if (val && val !== "-") entitySet.add(val);
+      if (val && val !== "-" && val.toUpperCase() !== "BELUM_TERDATA") entitySet.add(val);
       if (t.tanggal && t.tanggal.length >= 4) tahunSet.add(t.tanggal.slice(0, 4));
     });
+    if (entityType === "pramudi") {
+      operasionalRecords.forEach((op) => {
+        const val = String(op.nama_pramudi || "").trim();
+        if (val && val !== "-" && val.toUpperCase() !== "BELUM_TERDATA") entitySet.add(val);
+        if (op.tanggal_operasional && op.tanggal_operasional.length >= 4) {
+          tahunSet.add(op.tanggal_operasional.slice(0, 4));
+        }
+      });
+    }
     return {
       entityList: Array.from(entitySet).sort(),
       tahunList: Array.from(tahunSet).sort(),
     };
-  }, [trips, entityType]);
+  }, [trips, operasionalRecords, entityType]);
 
   const [selectedEntity, setSelectedEntity] = useState(entityList[0] || "");
   const [indivPeriode, setIndivPeriode] = useState<

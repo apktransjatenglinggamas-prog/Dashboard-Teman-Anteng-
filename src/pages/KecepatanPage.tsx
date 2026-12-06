@@ -5,7 +5,9 @@ import { NAMA_BULAN } from "../data/demoData";
 import type { DashboardData, ThemeMode } from "../types/dashboard";
 import {
   computeTripMetrics,
+  findOperasionalRecord,
   fmtNum,
+  getDataOperasionalRecords,
   getMasterRitRecords,
   getTodayISO,
   normalizeArahLabel,
@@ -24,6 +26,7 @@ export function KecepatanPage({
 }: KecepatanPageProps) {
   const trips = data.rekonsiliasi?.per_perjalanan || [];
   const masterRecords = useMemo(() => getMasterRitRecords(data), [data]);
+  const operasionalRecords = useMemo(() => getDataOperasionalRecords(data), [data]);
 
   const { sortedDates, sortedLambungs, sortedRits, sortedPramudis, sortedTahuns } =
     useMemo(() => {
@@ -36,7 +39,7 @@ export function KecepatanPage({
       const pramudiSet = new Set<string>();
       const tahunSet = new Set<string>(["2025", "2026", "2027"]);
 
-      [...trips, ...masterRecords].forEach((item) => {
+      trips.forEach((item) => {
         if (item.tanggal) {
           tanggalSet.add(item.tanggal);
           if (item.tanggal.length >= 4) tahunSet.add(item.tanggal.slice(0, 4));
@@ -45,8 +48,31 @@ export function KecepatanPage({
           lambungSet.add(String(item.armada).toUpperCase());
         if (item.rit && item.rit !== "-")
           ritSet.add(String(item.rit).toUpperCase());
-        if (item.pramudi && item.pramudi !== "-")
-          pramudiSet.add(String(item.pramudi).trim());
+        const pr = String(item.pramudi || "").trim();
+        if (pr && pr !== "-" && pr.toUpperCase() !== "BELUM_TERDATA")
+          pramudiSet.add(pr);
+      });
+
+      operasionalRecords.forEach((op) => {
+        if (op.tanggal_operasional) {
+          tanggalSet.add(op.tanggal_operasional);
+          if (op.tanggal_operasional.length >= 4)
+            tahunSet.add(op.tanggal_operasional.slice(0, 4));
+        }
+        if (op.id_armada && op.id_armada !== "-")
+          lambungSet.add(String(op.id_armada).toUpperCase());
+        if (op.id_rit && op.id_rit !== "-")
+          ritSet.add(String(op.id_rit).toUpperCase());
+        const pr = String(op.nama_pramudi || "").trim();
+        if (pr && pr !== "-" && pr.toUpperCase() !== "BELUM_TERDATA")
+          pramudiSet.add(pr);
+      });
+
+      masterRecords.forEach((item) => {
+        if (item.armada && item.armada !== "-")
+          lambungSet.add(String(item.armada).toUpperCase());
+        if (item.rit && item.rit !== "-")
+          ritSet.add(String(item.rit).toUpperCase());
       });
 
       return {
@@ -56,21 +82,22 @@ export function KecepatanPage({
         sortedPramudis: Array.from(pramudiSet).sort(),
         sortedTahuns: Array.from(tahunSet).sort(),
       };
-    }, [trips, masterRecords]);
+    }, [trips, operasionalRecords, masterRecords]);
 
   const [searchTgl, setSearchTgl] = useState(trips[0]?.tanggal || "2026-11-27");
   const [searchLambung, setSearchLambung] = useState(trips[0]?.armada || "LB01");
   const [searchRit, setSearchRit] = useState(trips[0]?.rit || "R01");
-  const [searchPramudi, setSearchPramudi] = useState(
-    masterRecords.find(
-      (m) =>
-        m.tanggal === (trips[0]?.tanggal || "2026-11-27") &&
-        m.armada === (trips[0]?.armada || "LB01") &&
-        m.rit === (trips[0]?.rit || "R01")
-    )?.pramudi || ""
-  );
+  const [searchPramudi, setSearchPramudi] = useState(() => {
+    const initOp = findOperasionalRecord(operasionalRecords, {
+      id_perjalanan: trips[0]?.id_perjalanan,
+      tanggal: trips[0]?.tanggal || "2026-11-27",
+      armada: trips[0]?.armada || "LB01",
+      rit: trips[0]?.rit || "R01",
+    });
+    return initOp?.nama_pramudi || "";
+  });
   const [pramudiSource, setPramudiSource] = useState(
-    "Otomatis dari Master_Rit (Db_Master)"
+    "Otomatis dari DATA_OPERASIONAL"
   );
 
   const [avgPeriode, setAvgPeriode] = useState<
@@ -114,20 +141,25 @@ export function KecepatanPage({
       setSearchTgl(nextTgl);
       setSearchLambung(nextArmada);
       setSearchRit(nextRit);
-      const matched =
-        masterRecords.find(
-          (m) => m.tanggal === nextTgl && m.armada === nextArmada && m.rit === nextRit
-        ) ||
-        masterRecords.find((m) => m.armada === nextArmada && m.rit === nextRit);
-      const nextPramudi = matched?.pramudi || firstValid.pramudi || "";
-      setSearchPramudi(nextPramudi && nextPramudi !== "-" ? nextPramudi : "");
+      const matchedOp = findOperasionalRecord(operasionalRecords, {
+        id_perjalanan: firstValid.id_perjalanan,
+        tanggal: nextTgl,
+        armada: nextArmada,
+        rit: nextRit,
+      });
+      const nextPramudi = matchedOp?.nama_pramudi || firstValid.pramudi || "";
+      setSearchPramudi(
+        nextPramudi && nextPramudi !== "-" && nextPramudi.toUpperCase() !== "BELUM_TERDATA"
+          ? nextPramudi
+          : ""
+      );
       setPramudiSource(
-        matched?.pramudi
-          ? "Otomatis dari Master_Rit (Db_Master)"
+        matchedOp?.nama_pramudi
+          ? "Otomatis dari DATA_OPERASIONAL"
           : "Dari catatan perjalanan"
       );
     }
-  }, [trips, masterRecords, sortedPramudis, searchTgl, searchLambung, searchRit, searchPramudi]);
+  }, [trips, operasionalRecords, sortedPramudis, searchTgl, searchLambung, searchRit, searchPramudi]);
 
   function syncMasterFromSelection(
     nextTgl: string,
@@ -136,33 +168,39 @@ export function KecepatanPage({
   ) {
     let resolvedRit = nextRit;
     if (nextTgl && nextLambung && !resolvedRit) {
+      const autoOpRit = findOperasionalRecord(operasionalRecords, {
+        tanggal: nextTgl,
+        armada: nextLambung,
+      });
       const autoRitEntry =
+        autoOpRit?.id_rit ||
         masterRecords.find(
           (m) => m.tanggal === nextTgl && m.armada === nextLambung
-        ) || masterRecords.find((m) => m.armada === nextLambung);
-      if (autoRitEntry?.rit) {
-        resolvedRit = autoRitEntry.rit;
-        setSearchRit(autoRitEntry.rit);
+        )?.rit ||
+        masterRecords.find((m) => m.armada === nextLambung)?.rit;
+      if (autoRitEntry) {
+        resolvedRit = autoRitEntry;
+        setSearchRit(autoRitEntry);
       }
     }
 
-    const matchedMaster =
+    const candidateId =
+      nextTgl && nextLambung && resolvedRit
+        ? `KOR01-${nextLambung}${resolvedRit}${nextTgl.replace(/-/g, "")}`
+        : "";
+    const matchedOp =
       nextLambung && resolvedRit
-        ? masterRecords.find(
-            (m) =>
-              m.tanggal === nextTgl &&
-              m.armada === nextLambung &&
-              m.rit === resolvedRit
-          ) ||
-          masterRecords.find(
-            (m) => m.armada === nextLambung && m.rit === resolvedRit
-          ) ||
-          masterRecords.find((m) => m.armada === nextLambung)
+        ? findOperasionalRecord(operasionalRecords, {
+            id_perjalanan: candidateId,
+            tanggal: nextTgl,
+            armada: nextLambung,
+            rit: resolvedRit,
+          })
         : undefined;
 
-    if (matchedMaster?.pramudi) {
-      setSearchPramudi(matchedMaster.pramudi);
-      setPramudiSource("Otomatis dari Master_Rit (Db_Master)");
+    if (matchedOp?.nama_pramudi) {
+      setSearchPramudi(matchedOp.nama_pramudi);
+      setPramudiSource("Otomatis dari DATA_OPERASIONAL");
     } else {
       setSearchPramudi("");
       setPramudiSource("Belum dipilih");
@@ -176,28 +214,65 @@ export function KecepatanPage({
       return;
     }
 
+    const currentCandidateId =
+      searchTgl && searchLambung && searchRit
+        ? `KOR01-${searchLambung}${searchRit}${searchTgl.replace(/-/g, "")}`
+        : "";
+    const currentOp =
+      searchLambung && searchRit
+        ? findOperasionalRecord(operasionalRecords, {
+            id_perjalanan: currentCandidateId,
+            tanggal: searchTgl,
+            armada: searchLambung,
+            rit: searchRit,
+            pramudi: nextPramudi,
+          })
+        : undefined;
+    if (
+      currentOp &&
+      String(currentOp.nama_pramudi || "").toUpperCase() === nextPramudi.toUpperCase()
+    ) {
+      setPramudiSource("Sesuai DATA_OPERASIONAL");
+      return;
+    }
+
     const byPramudi =
-      masterRecords.find(
-        (m) =>
-          String(m.pramudi || "").toUpperCase() === nextPramudi.toUpperCase() &&
-          (!searchTgl || m.tanggal === searchTgl)
-      ) ||
-      masterRecords.find(
-        (m) =>
-          String(m.pramudi || "").toUpperCase() === nextPramudi.toUpperCase()
-      );
+      findOperasionalRecord(operasionalRecords, {
+        tanggal: searchTgl,
+        pramudi: nextPramudi,
+      }) ||
+      findOperasionalRecord(operasionalRecords, {
+        pramudi: nextPramudi,
+      });
 
     if (byPramudi) {
-      if (!searchTgl && byPramudi.tanggal) setSearchTgl(byPramudi.tanggal);
-      if (byPramudi.armada) setSearchLambung(byPramudi.armada);
-      if (byPramudi.rit) setSearchRit(byPramudi.rit);
-      setPramudiSource("Sesuai Master_Rit (Db_Master)");
+      if (byPramudi.tanggal_operasional) setSearchTgl(byPramudi.tanggal_operasional);
+      if (byPramudi.id_armada && byPramudi.id_armada !== "-")
+        setSearchLambung(byPramudi.id_armada);
+      if (byPramudi.id_rit && byPramudi.id_rit !== "-")
+        setSearchRit(byPramudi.id_rit);
+      setPramudiSource("Sesuai DATA_OPERASIONAL");
     } else {
       setPramudiSource("Dipilih manual pada filter Pramudi");
     }
   }
 
   const searchResult = useMemo(() => {
+    const candidateId =
+      searchTgl && searchLambung && searchRit
+        ? `KOR01-${searchLambung}${searchRit}${searchTgl.replace(/-/g, "")}`
+        : "";
+    const matchedOp =
+      searchLambung && searchRit
+        ? findOperasionalRecord(operasionalRecords, {
+            id_perjalanan: candidateId,
+            tanggal: searchTgl,
+            armada: searchLambung,
+            rit: searchRit,
+            pramudi: searchPramudi,
+          })
+        : undefined;
+
     const matchedMaster =
       searchLambung && searchRit
         ? masterRecords.find(
@@ -212,7 +287,25 @@ export function KecepatanPage({
           masterRecords.find((m) => m.armada === searchLambung)
         : undefined;
 
+    const opMatchesSelectedDate =
+      !searchTgl ||
+      !matchedOp?.tanggal_operasional ||
+      matchedOp.tanggal_operasional === searchTgl;
+
     const matchedTrip =
+      (candidateId
+        ? trips.find((t) => {
+            const tid = String(t.id_perjalanan || "").toUpperCase();
+            return tid === candidateId.toUpperCase() || tid.split("-GANTI-")[0] === candidateId.toUpperCase();
+          })
+        : undefined) ||
+      (opMatchesSelectedDate && matchedOp?.id_perjalanan
+        ? trips.find(
+            (t) =>
+              String(t.id_perjalanan || "").toUpperCase() ===
+              matchedOp.id_perjalanan.toUpperCase()
+          )
+        : undefined) ||
       trips.find(
         (t) =>
           (!searchTgl || t.tanggal === searchTgl) &&
@@ -232,19 +325,19 @@ export function KecepatanPage({
       );
 
     const finalPramudi =
-      matchedMaster?.pramudi || matchedTrip?.pramudi || searchPramudi || "-";
+      matchedOp?.nama_pramudi || matchedTrip?.pramudi || searchPramudi || "-";
     const arahText = normalizeArahLabel({
       arah: matchedMaster?.arah || matchedTrip?.arah,
       terminal_awal:
-        matchedMaster?.terminal_awal || matchedTrip?.terminal_awal,
+        matchedMaster?.terminal_awal || matchedOp?.terminal_awal || matchedTrip?.terminal_awal,
       terminal_akhir:
-        matchedMaster?.terminal_akhir || matchedTrip?.terminal_akhir,
+        matchedMaster?.terminal_akhir || matchedOp?.terminal_akhir || matchedTrip?.terminal_akhir,
       armada: searchLambung,
       rit: searchRit,
     });
 
     const metrics = matchedTrip
-      ? computeTripMetrics(matchedTrip, masterRecords)
+      ? computeTripMetrics(matchedTrip, masterRecords, operasionalRecords)
       : null;
     const kecVal = metrics && metrics.kecepatanKmh > 0 ? metrics.kecepatanKmh : null;
     const jarakKm = metrics
@@ -264,17 +357,21 @@ export function KecepatanPage({
       efektifMnt,
       finalPramudi,
       arahText,
-      jamBrg: matchedMaster?.jam_berangkat || matchedTrip?.jam_berangkat || "-",
+      jamBrg:
+        matchedTrip?.jam_berangkat_aktual ||
+        matchedOp?.jam_berangkat ||
+        matchedMaster?.jam_berangkat ||
+        matchedTrip?.jam_berangkat ||
+        "-",
       jamTiba: matchedTrip?.jam_tiba_akhir || "-",
       posPpa: matchedTrip?.pos_ppa || "-",
       jamTibaPos: matchedTrip?.jam_tiba_pos || "-",
       idPerjalanan:
+        matchedOp?.id_perjalanan ||
         matchedTrip?.id_perjalanan ||
-        (searchTgl && searchLambung && searchRit
-          ? `KOR01-${searchLambung}${searchRit}${searchTgl.replace(/-/g, "")}`
-          : "-"),
+        (candidateId || "-"),
     };
-  }, [masterRecords, trips, searchTgl, searchLambung, searchRit, searchPramudi]);
+  }, [operasionalRecords, masterRecords, trips, searchTgl, searchLambung, searchRit, searchPramudi]);
 
   const { periodLabel, enriched, arah1, arah2, groupedList, chartConfig } =
     useMemo(() => {
@@ -287,7 +384,7 @@ export function KecepatanPage({
       else if (avgPeriode === "TAHUN") pLabel = `Periode: Tahun ${avgTahun}`;
 
       const filtered = trips
-        .map((t) => computeTripMetrics(t, masterRecords))
+        .map((t) => computeTripMetrics(t, masterRecords, operasionalRecords))
         .filter((item) => {
           if (item.kecepatanKmh <= 0) return false;
           if (avgPeriode === "HARI_INI" && avgTanggal && item.tanggal !== avgTanggal)
@@ -440,6 +537,7 @@ export function KecepatanPage({
     }, [
       trips,
       masterRecords,
+      operasionalRecords,
       avgPeriode,
       avgTanggal,
       avgMinggu,
@@ -459,11 +557,11 @@ export function KecepatanPage({
               Pencarian Kecepatan Rata-Rata Per Armada / Lambung
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pilih Tanggal, No Lambung, Rit ke-, atau Pramudi. Sistem otomatis mencocokkan Master_Rit (Db_Master).
+              Pilih Tanggal, No Lambung, Rit ke-, atau Pramudi. Sistem otomatis mencocokkan DATA_OPERASIONAL (ID_PERJALANAN, No. Lambung &amp; Rit).
             </p>
           </div>
           <span className="text-xs font-semibold text-sky-700 dark:text-sky-300">
-            Referensi: Master_Rit (Db_Master)
+            Referensi Pramudi: DATA_OPERASIONAL
           </span>
         </div>
 
@@ -587,7 +685,7 @@ export function KecepatanPage({
 
           <div>
             <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-400">
-              Pramudi Bertugas (Master_Rit)
+              Pramudi Bertugas (DATA_OPERASIONAL)
             </div>
             <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
               {searchResult.finalPramudi}

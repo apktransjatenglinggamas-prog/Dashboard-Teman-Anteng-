@@ -2,6 +2,7 @@ import { REKAP_CATEGORIES, REKAP_TARIF } from "../data/demoData";
 import type {
   CategoryKey,
   DashboardData,
+  DataOperasionalRow,
   DataPpaRecord,
   EnrichedTripMetrics,
   HalteDetail,
@@ -37,6 +38,78 @@ function isRealPramudi(val: unknown): boolean {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function normalizeApiPayload(raw: any, fallbackTanggal?: string): DashboardData {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawOperasional: any[] =
+    raw?.data_operasional || raw?.Data_Operasional || raw?.operasional_rows || [];
+  const normalizedOperasional: DataOperasionalRow[] = Array.isArray(rawOperasional)
+    ? rawOperasional
+        .filter((o) => String(o?.id_perjalanan || o?.ID_PERJALANAN || "").trim() !== "")
+        .map((o) => {
+          const idP = String(o?.id_perjalanan || o?.ID_PERJALANAN || "").trim().toUpperCase();
+          const mainP = idP.split("-GANTI-")[0] || idP;
+          const mDate = mainP.match(/(\d{4})(\d{2})(\d{2})$/);
+          const extractedDt = mDate ? `${mDate[1]}-${mDate[2]}-${mDate[3]}` : "";
+          const mArm = mainP.match(/^KOR\d+-([A-Z0-9]+?)R\d+/);
+          const mRit = mainP.match(/(R\d+)/);
+          const tglOp = String(
+            o?.tanggal_operasional || o?.TANGGAL_OPERASIONAL || o?.tanggal || o?.TANGGAL || extractedDt || ""
+          ).slice(0, 10);
+          const armOp = String(
+            o?.id_armada || o?.ID_ARMADA || o?.armada || o?.NO_LAMBUNG || (mArm ? mArm[1] : "") || "-"
+          ).trim().toUpperCase();
+          const ritOp = String(
+            o?.id_rit || o?.ID_RIT || o?.rit || o?.RIT || (mRit ? mRit[1] : "") || "-"
+          ).trim().toUpperCase();
+          const namaPr = String(
+            o?.nama_pramudi || o?.NAMA_PRAMUDI || o?.pramudi || o?.PRAMUDI || o?.id_pramudi || o?.ID_PRAMUDI || ""
+          ).trim();
+          return {
+            id_perjalanan: idP,
+            id_manifest: String(o?.id_manifest || o?.ID_MANIFEST || "").trim(),
+            tanggal_operasional: tglOp,
+            id_koridor: String(o?.id_koridor || o?.ID_KORIDOR || o?.koridor || "KOR01").trim().toUpperCase(),
+            id_jadwal: String(o?.id_jadwal || o?.ID_JADWAL || "").trim().toUpperCase(),
+            id_armada: armOp,
+            id_rit: ritOp,
+            id_rit_harian: String(o?.id_rit_harian || o?.ID_RIT_HARIAN || "").trim(),
+            pola_operasional: String(o?.pola_operasional || o?.POLA_OPERASIONAL || "").trim().toUpperCase(),
+            terminal_awal: String(o?.terminal_awal || o?.TERMINAL_AWAL || "").trim().toUpperCase(),
+            terminal_akhir: String(o?.terminal_akhir || o?.TERMINAL_AKHIR || "").trim().toUpperCase(),
+            jam_berangkat: String(o?.jam_berangkat || o?.JAM_BERANGKAT || "").trim(),
+            id_pramudi: String(o?.id_pramudi || o?.ID_PRAMUDI || "").trim(),
+            nama_pramudi: namaPr,
+            id_pramujasa: String(o?.id_pramujasa || o?.ID_PRAMUJASA || "").trim(),
+            nama_pramujasa: String(o?.nama_pramujasa || o?.NAMA_PRAMUJASA || o?.pramujasa || "").trim(),
+            id_timer: String(o?.id_timer || o?.ID_TIMER || "").trim(),
+            nama_timer: String(o?.nama_timer || o?.NAMA_TIMER || o?.timer || "").trim(),
+            id_kasir: String(o?.id_kasir || o?.ID_KASIR || "").trim(),
+            nama_kasir: String(o?.nama_kasir || o?.NAMA_KASIR || o?.kasir || "").trim(),
+            id_ppa: String(o?.id_ppa || o?.ID_PPA || "").trim(),
+            nama_ppa: String(o?.nama_ppa || o?.NAMA_PPA || o?.ppa || "").trim(),
+            id_ppt: String(o?.id_ppt || o?.ID_PPT || "").trim(),
+            nama_ppt: String(o?.nama_ppt || o?.NAMA_PPT || o?.ppt || "").trim(),
+            status_perjalanan: String(o?.status_perjalanan || o?.STATUS_PERJALANAN || "TERJADWAL").trim().toUpperCase(),
+            keterangan: String(o?.keterangan || o?.KETERANGAN || "").trim(),
+          };
+        })
+    : [];
+
+  const opById = new Map<string, DataOperasionalRow>();
+  const opByDateKey = new Map<string, DataOperasionalRow>();
+  const opByArmRit = new Map<string, DataOperasionalRow>();
+  normalizedOperasional.forEach((op) => {
+    const idUpper = op.id_perjalanan.toUpperCase();
+    const baseId = idUpper.split("-GANTI-")[0] || idUpper;
+    if (idUpper) opById.set(idUpper, op);
+    if (baseId && !opById.has(baseId)) opById.set(baseId, op);
+    if (op.tanggal_operasional && op.id_armada && op.id_rit) {
+      opByDateKey.set(`${op.tanggal_operasional}|${op.id_armada}|${op.id_rit}`, op);
+    }
+    if (op.id_armada && op.id_rit) {
+      opByArmRit.set(`${op.id_armada}|${op.id_rit}`, op);
+    }
+  });
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rawDataPpa: any[] =
     raw?.data_ppa || raw?.Data_PPA || raw?.ketepatan_waktu?.ppa_records || [];
@@ -203,57 +276,59 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
       matchedPpa?.HEADWAY ??
       matchedPpa?.headway;
     const headwayPos =
-      t.headway_pos !== undefined && t.headway_pos !== null
+      t.headway_pos !== undefined && t.headway_pos !== null && Number(t.headway_pos) <= 240
         ? Number(t.headway_pos)
         : rawMatchedHeadway !== undefined &&
             rawMatchedHeadway !== null &&
             rawMatchedHeadway !== "" &&
-            !Number.isNaN(Number(rawMatchedHeadway))
+            !Number.isNaN(Number(rawMatchedHeadway)) &&
+            Number(rawMatchedHeadway) <= 240
           ? Number(rawMatchedHeadway)
           : null;
 
-    let detailHalte: HalteDetail[] = Array.isArray(t.detail_halte)
-      ? t.detail_halte.map((h) => {
-          const label = resolveHalteLabel(h, "Halte");
-          return {
-            ...h,
-            halte: label,
-            nama_halte: label,
-          };
-        })
+    const detailHalte: HalteDetail[] = Array.isArray(t.detail_halte)
+      ? t.detail_halte
+          .filter((h: any) => !h?.is_synthetic)
+          .map((h: any) => {
+            const label = resolveHalteLabel(h, "Halte");
+            const pickH = (k: string) => {
+              const l = k.toLowerCase();
+              const u = k.toUpperCase();
+              const tt = k.charAt(0).toUpperCase() + k.slice(1).toLowerCase();
+              return Number(h?.[u] ?? h?.[l] ?? h?.[tt] ?? 0);
+            };
+            return {
+              ...h,
+              halte: label,
+              nama_halte: label,
+              umum: pickH("UMUM"),
+              pelajar: pickH("PELAJAR"),
+              buruh: pickH("BURUH"),
+              lansia: pickH("LANSIA"),
+              veteran: pickH("VETERAN"),
+              disabilitas: pickH("DISABILITAS"),
+              turun: Number(h?.turun ?? h?.TURUN ?? h?.total_turun ?? h?.TURUN_PNP ?? 0),
+            };
+          })
       : [];
-    if (detailHalte.length === 0) {
-      const pnpTrip = Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
-      const turunTrip = Number(t.penumpang_turun || pnpTrip);
-      detailHalte = [
-        {
-          halte: terminalAwal || "Halte Utama",
-          nama_halte: terminalAwal || "Halte Utama",
-          umum: pnpTrip,
-          pelajar: 0,
-          buruh: 0,
-          lansia: 0,
-          veteran: 0,
-          disabilitas: 0,
-          turun: 0,
-        },
-        ...(turunTrip > 0
-          ? [
-              {
-                halte: terminalAkhir || "Halte Tujuan",
-                nama_halte: terminalAkhir || "Halte Tujuan",
-                umum: 0,
-                pelajar: 0,
-                buruh: 0,
-                lansia: 0,
-                veteran: 0,
-                disabilitas: 0,
-                turun: turunTrip,
-              },
-            ]
-          : []),
-      ];
-    }
+
+    const matchedOp =
+      (idStr ? opById.get(idStr.toUpperCase()) || opById.get(mainIdPart.toUpperCase()) : undefined) ||
+      (tanggal ? opByDateKey.get(`${tanggal}|${armada}|${rit}`) : undefined) ||
+      opByArmRit.get(`${armada}|${rit}`);
+
+    const resolvedPramudi = isRealPramudi(matchedOp?.nama_pramudi)
+      ? String(matchedOp?.nama_pramudi).trim()
+      : isRealPramudi(t.pramudi)
+        ? String(t.pramudi).trim()
+        : t.pramudi || "-";
+
+    const resolvedPpt =
+      t.ppt && t.ppt !== "-"
+        ? String(t.ppt).trim()
+        : matchedOp?.nama_ppt && matchedOp.nama_ppt !== "-"
+          ? String(matchedOp.nama_ppt).trim()
+          : t.ppt || "-";
 
     return {
       ...t,
@@ -261,6 +336,8 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
       koridor,
       armada,
       rit,
+      pramudi: resolvedPramudi,
+      ppt: resolvedPpt,
       terminal_awal: terminalAwal,
       terminal_akhir: terminalAkhir,
       pos_ppa: posPpa,
@@ -279,8 +356,8 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
     rawMasterRit.length > 0
       ? rawMasterRit.map((m) => ({
           tanggal: String(m.tanggal || m.TANGGAL || "").slice(0, 10),
-          koridor: String(m.koridor || m.KORIDOR || "KOR01").toUpperCase(),
-          armada: String(m.armada || m.NO_LAMBUNG || m.lambung || "").toUpperCase(),
+          koridor: String(m.koridor || m.KORIDOR || m.ID_KORIDOR || "KOR01").toUpperCase(),
+          armada: String(m.armada || m.KODE_BUS || m.NO_LAMBUNG || m.lambung || "").toUpperCase(),
           rit: String(m.rit || m.RIT || "").toUpperCase(),
           pramudi: String(m.pramudi || m.PRAMUDI || m.nama_pramudi || "").trim(),
           pramujasa: String(m.pramujasa || m.PRAMUJASA || "").trim(),
@@ -293,28 +370,91 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
 
   const rawMetode = raw?.penumpang_dan_pendapatan?.metode_pembayaran || {};
   const rawKat = raw?.penumpang_dan_pendapatan?.kategori_penumpang || {};
-  const sumRawKat =
-    Number(rawKat.UMUM || 0) +
-    Number(rawKat.PELAJAR || 0) +
-    Number(rawKat.BURUH || 0) +
-    Number(rawKat.LANSIA || 0) +
-    Number(rawKat.VETERAN || 0) +
-    Number(rawKat.DISABILITAS || 0);
+  const pickRawCat = (key: string) => {
+    const l = key.toLowerCase();
+    const u = key.toUpperCase();
+    const t = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase();
+    return Number(
+      rawKat[u] ??
+      rawKat[l] ??
+      rawKat[t] ??
+      raw?.kategori_penumpang?.[u] ??
+      raw?.kategori_penumpang?.[l] ??
+      0
+    );
+  };
+  let finalUmum = pickRawCat("UMUM");
+  let finalPelajar = pickRawCat("PELAJAR");
+  let finalBuruh = pickRawCat("BURUH");
+  let finalLansia = pickRawCat("LANSIA");
+  let finalVeteran = pickRawCat("VETERAN");
+  let finalDisabilitas = pickRawCat("DISABILITAS");
+  let sumRawKat =
+    finalUmum +
+    finalPelajar +
+    finalBuruh +
+    finalLansia +
+    finalVeteran +
+    finalDisabilitas;
+  const nonUmumRaw =
+    finalPelajar + finalBuruh + finalLansia + finalVeteran + finalDisabilitas;
 
-  let finalUmum = Number(rawKat.UMUM || 0);
-  const finalPelajar = Number(rawKat.PELAJAR || 0);
-  const finalBuruh = Number(rawKat.BURUH || 0);
-  const finalLansia = Number(rawKat.LANSIA || 0);
-  const finalVeteran = Number(rawKat.VETERAN || 0);
-  const finalDisabilitas = Number(rawKat.DISABILITAS || 0);
+  if (sumRawKat === 0 || nonUmumRaw === 0) {
+    const aggCat: Record<string, number> = { UMUM: 0, PELAJAR: 0, BURUH: 0, LANSIA: 0, VETERAN: 0, DISABILITAS: 0 };
+    enrichedTrips.forEach((tr) => {
+      const kr = tr.kategori_rincian;
+      const krNonUmum = kr
+        ? (["PELAJAR", "BURUH", "LANSIA", "VETERAN", "DISABILITAS"] as CategoryKey[]).reduce(
+            (s, c) => s + Number(kr.tunai?.[c] || 0) + Number(kr.nontunai?.[c] || 0),
+            0
+          )
+        : 0;
+      const krSum = kr
+        ? REKAP_CATEGORIES.reduce(
+            (s, c) => s + Number(kr.tunai?.[c] || 0) + Number(kr.nontunai?.[c] || 0),
+            0
+          )
+        : 0;
 
-  if (sumRawKat === 0) {
-    const totalPnpFallback =
-      Number(raw?.kpi?.total_penumpang_kasir || 0) ||
-      Number(raw?.kpi?.total_penumpang_pramujasa || 0) ||
-      enrichedTrips.reduce((acc, tr) => acc + Number(tr.penumpang_pramujasa || tr.penumpang_kasir || 0), 0);
-    if (totalPnpFallback > 0) {
-      finalUmum = totalPnpFallback;
+      const hList = Array.isArray(tr.detail_halte) ? tr.detail_halte : [];
+      const dhSum = hList.reduce(
+        (s, h) =>
+          s +
+          Number(h?.umum || 0) +
+          Number(h?.pelajar || 0) +
+          Number(h?.buruh || 0) +
+          Number(h?.lansia || 0) +
+          Number(h?.veteran || 0) +
+          Number(h?.disabilitas || 0),
+        0
+      );
+
+      if (krSum > 0 && (krNonUmum > 0 || dhSum === 0)) {
+        REKAP_CATEGORIES.forEach((c) => {
+          aggCat[c] += Number(kr?.tunai?.[c] || 0) + Number(kr?.nontunai?.[c] || 0);
+        });
+      } else {
+        hList.forEach((h: any) => {
+          aggCat.UMUM += Number(h?.umum || 0);
+          aggCat.PELAJAR += Number(h?.pelajar || 0);
+          aggCat.BURUH += Number(h?.buruh || 0);
+          aggCat.LANSIA += Number(h?.lansia || 0);
+          aggCat.VETERAN += Number(h?.veteran || 0);
+          aggCat.DISABILITAS += Number(h?.disabilitas || 0);
+        });
+      }
+    });
+    const sumAgg = REKAP_CATEGORIES.reduce((s, c) => s + aggCat[c], 0);
+    const nonUmumAgg =
+      aggCat.PELAJAR + aggCat.BURUH + aggCat.LANSIA + aggCat.VETERAN + aggCat.DISABILITAS;
+    if (sumAgg > 0 && (sumRawKat === 0 || nonUmumAgg > 0)) {
+      finalUmum = aggCat.UMUM;
+      finalPelajar = aggCat.PELAJAR;
+      finalBuruh = aggCat.BURUH;
+      finalLansia = aggCat.LANSIA;
+      finalVeteran = aggCat.VETERAN;
+      finalDisabilitas = aggCat.DISABILITAS;
+      sumRawKat = sumAgg;
     }
   }
 
@@ -383,6 +523,12 @@ export function normalizeApiPayload(raw: any, fallbackTanggal?: string): Dashboa
       kapasitas_bus: Number(raw?.target?.kapasitas_bus || 40),
     },
     master_rit: normalizedMasterRit,
+    data_operasional: normalizedOperasional,
+    timer_by_trip: raw?.timer_by_trip || undefined,
+    pramujasa_by_trip: raw?.pramujasa_by_trip || undefined,
+    ppt_by_trip: raw?.ppt_by_trip || undefined,
+    data_ppt: Array.isArray(raw?.data_ppt) ? raw.data_ppt : undefined,
+    master_petugas: raw?.master_petugas || undefined,
     kpi: {
       total_perjalanan: Number(raw?.kpi?.total_perjalanan ?? enrichedTrips.length),
       total_penumpang_kasir: Number(raw?.kpi?.total_penumpang_kasir || 0),
@@ -461,6 +607,8 @@ export function normalizeArahLabel(item: {
   rit?: string;
 }): string {
   const rawArah = String(item?.arah || "").toUpperCase().trim();
+  if (rawArah === "BK-BP" || rawArah === "BK_BP") return "BUKATEJA - BULUPITU";
+  if (rawArah === "BP-BK" || rawArah === "BP_BK") return "BULUPITU - BUKATEJA";
   if (rawArah.includes("BUKATEJA") && rawArah.includes("BULUPITU")) {
     return rawArah.indexOf("BUKATEJA") < rawArah.indexOf("BULUPITU")
       ? "BUKATEJA - BULUPITU"
@@ -481,10 +629,188 @@ export function normalizeArahLabel(item: {
   return evenRit ? "BULUPITU - BUKATEJA" : "BUKATEJA - BULUPITU";
 }
 
+export function getDataOperasionalRecords(data: DashboardData): DataOperasionalRow[] {
+  if (Array.isArray(data.data_operasional) && data.data_operasional.length > 0) {
+    return data.data_operasional;
+  }
+  const trips = data.rekonsiliasi?.per_perjalanan || [];
+  return trips.map((t) => ({
+    id_perjalanan: String(t.id_perjalanan || "").toUpperCase(),
+    id_manifest: String(t.id_manifest || ""),
+    tanggal_operasional: String(t.tanggal || "").slice(0, 10),
+    id_koridor: String(t.koridor || "KOR01").toUpperCase(),
+    id_jadwal: "",
+    id_armada: String(t.armada || "-").toUpperCase(),
+    id_rit: String(t.rit || "-").toUpperCase(),
+    id_rit_harian: "",
+    pola_operasional: String(t.pola_operasional || "").toUpperCase(),
+    terminal_awal: String(t.terminal_awal || "").toUpperCase(),
+    terminal_akhir: String(t.terminal_akhir || "").toUpperCase(),
+    jam_berangkat: String(t.jam_berangkat || ""),
+    id_pramudi: "",
+    nama_pramudi: isRealPramudi(t.pramudi) ? String(t.pramudi).trim() : "",
+    id_pramujasa: "",
+    nama_pramujasa: t.pramujasa && t.pramujasa !== "-" ? String(t.pramujasa).trim() : "",
+    id_timer: "",
+    nama_timer: t.timer && t.timer !== "-" ? String(t.timer).trim() : "",
+    id_kasir: "",
+    nama_kasir: t.kasir && t.kasir !== "-" ? String(t.kasir).trim() : "",
+    id_ppa: "",
+    nama_ppa: t.ppa && t.ppa !== "-" ? String(t.ppa).trim() : "",
+    id_ppt: "",
+    nama_ppt: t.ppt && t.ppt !== "-" ? String(t.ppt).trim() : "",
+    status_perjalanan: String(t.status_perjalanan || "TERJADWAL").toUpperCase(),
+    keterangan: String(t.keterangan || ""),
+  }));
+}
+
+export function findOperasionalRecord(
+  operasionalRecords: DataOperasionalRow[],
+  query: {
+    id_perjalanan?: string;
+    tanggal?: string;
+    armada?: string;
+    rit?: string;
+    pramudi?: string;
+  }
+): DataOperasionalRow | undefined {
+  if (!Array.isArray(operasionalRecords) || operasionalRecords.length === 0) {
+    return undefined;
+  }
+  const qId = String(query.id_perjalanan || "").trim().toUpperCase();
+  const qBaseId = qId.split("-GANTI-")[0] || qId;
+  const qTgl = String(query.tanggal || "").trim().slice(0, 10);
+  const qArm = String(query.armada || "").trim().toUpperCase();
+  const qRit = String(query.rit || "").trim().toUpperCase();
+  const qPr = String(query.pramudi || "").trim().toUpperCase();
+
+  const matchesPramudi = (op: DataOperasionalRow) =>
+    !qPr || String(op.nama_pramudi || "").trim().toUpperCase() === qPr;
+
+  // 1) Exact / base ID_PERJALANAN match
+  if (qId && qId !== "-") {
+    const byId =
+      operasionalRecords.find(
+        (op) =>
+          (op.id_perjalanan.toUpperCase() === qId ||
+            op.id_perjalanan.toUpperCase().split("-GANTI-")[0] === qBaseId) &&
+          matchesPramudi(op)
+      ) ||
+      operasionalRecords.find(
+        (op) =>
+          op.id_perjalanan.toUpperCase() === qId ||
+          op.id_perjalanan.toUpperCase().split("-GANTI-")[0] === qBaseId
+      );
+    if (byId) return byId;
+  }
+
+  // 2) Exact (Tanggal + No. Lambung + Rit) match
+  if (qArm && qArm !== "-" && qRit && qRit !== "-") {
+    if (qTgl) {
+      const byDateArmRit =
+        operasionalRecords.find(
+          (op) =>
+            op.tanggal_operasional === qTgl &&
+            op.id_armada.toUpperCase() === qArm &&
+            op.id_rit.toUpperCase() === qRit &&
+            matchesPramudi(op)
+        ) ||
+        operasionalRecords.find(
+          (op) =>
+            op.tanggal_operasional === qTgl &&
+            op.id_armada.toUpperCase() === qArm &&
+            op.id_rit.toUpperCase() === qRit
+        );
+      if (byDateArmRit) return byDateArmRit;
+    }
+
+    // 3) Fallback (No. Lambung + Rit)
+    const byArmRit =
+      operasionalRecords.find(
+        (op) =>
+          op.id_armada.toUpperCase() === qArm &&
+          op.id_rit.toUpperCase() === qRit &&
+          matchesPramudi(op)
+      ) ||
+      operasionalRecords.find(
+        (op) =>
+          op.id_armada.toUpperCase() === qArm &&
+          op.id_rit.toUpperCase() === qRit
+      );
+    if (byArmRit) return byArmRit;
+  }
+
+  // 4) Match by Pramudi (with optional tanggal / armada / rit)
+  if (qPr) {
+    return (
+      operasionalRecords.find(
+        (op) =>
+          matchesPramudi(op) &&
+          (!qTgl || op.tanggal_operasional === qTgl) &&
+          (!qArm || qArm === "-" || op.id_armada.toUpperCase() === qArm) &&
+          (!qRit || qRit === "-" || op.id_rit.toUpperCase() === qRit)
+      ) ||
+      operasionalRecords.find(
+        (op) =>
+          matchesPramudi(op) &&
+          (!qTgl || op.tanggal_operasional === qTgl)
+      ) ||
+      operasionalRecords.find((op) => matchesPramudi(op))
+    );
+  }
+
+  // 5) Fallback (Tanggal + No. Lambung) or (No. Lambung)
+  if (qArm && qArm !== "-") {
+    return (
+      (qTgl
+        ? operasionalRecords.find(
+            (op) => op.tanggal_operasional === qTgl && op.id_armada.toUpperCase() === qArm
+          )
+        : undefined) ||
+      operasionalRecords.find((op) => op.id_armada.toUpperCase() === qArm)
+    );
+  }
+
+  return undefined;
+}
+
+export function resolvePramudiFromOperasional(
+  operasionalRecords: DataOperasionalRow[],
+  query: {
+    id_perjalanan?: string;
+    tanggal?: string;
+    armada?: string;
+    rit?: string;
+    fallback?: unknown;
+  }
+): string {
+  const op = findOperasionalRecord(operasionalRecords, {
+    id_perjalanan: query.id_perjalanan,
+    tanggal: query.tanggal,
+    armada: query.armada,
+    rit: query.rit,
+  });
+  if (op && isRealPramudi(op.nama_pramudi)) {
+    return op.nama_pramudi.trim();
+  }
+  if (isRealPramudi(query.fallback)) {
+    return String(query.fallback).trim();
+  }
+  return "-";
+}
+
 export function computeTripMetrics(
   trip: TripRecord,
-  masterRecords: MasterRitRecord[]
+  masterRecords: MasterRitRecord[],
+  operasionalRecords: DataOperasionalRow[] = []
 ): EnrichedTripMetrics {
+  const opMatch = findOperasionalRecord(operasionalRecords, {
+    id_perjalanan: trip.id_perjalanan,
+    tanggal: trip.tanggal,
+    armada: trip.armada,
+    rit: trip.rit,
+  });
+
   const master =
     masterRecords.find(
       (m) =>
@@ -498,9 +824,13 @@ export function computeTripMetrics(
         String(m.rit).toUpperCase() === String(trip.rit).toUpperCase()
     );
 
-  const pramudi = isRealPramudi(master?.pramudi)
-    ? String(master?.pramudi).trim()
-    : trip.pramudi || master?.pramudi || "-";
+  const pramudi = isRealPramudi(opMatch?.nama_pramudi)
+    ? String(opMatch?.nama_pramudi).trim()
+    : isRealPramudi(trip.pramudi)
+      ? String(trip.pramudi).trim()
+      : isRealPramudi(master?.pramudi)
+        ? String(master?.pramudi).trim()
+        : "-";
   const arah = normalizeArahLabel({
     arah: (master && master.arah) || trip.arah,
     terminal_awal: (master && master.terminal_awal) || trip.terminal_awal,
@@ -508,15 +838,28 @@ export function computeTripMetrics(
     armada: trip.armada,
     rit: trip.rit,
   });
-  const jamBerangkat = (master && master.jam_berangkat) || trip.jam_berangkat || "-";
+  const jamBerangkat = (master && master.jam_berangkat) || opMatch?.jam_berangkat || trip.jam_berangkat || "-";
   const waktuPos =
     trip.waktu_tempuh_pos !== null && trip.waktu_tempuh_pos !== undefined
       ? Number(trip.waktu_tempuh_pos)
-      : Number(trip.waktu_tempuh_total ?? 0);
+      : 0;
+  const parseMin = (v?: string | null) => {
+    const m = String(v || "").trim().match(/(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const brgTimerMin = parseMin(trip.jam_berangkat_timer || trip.jam_berangkat_aktual);
+  const tibaPjMin = parseMin(trip.jam_tiba_pramujasa);
+  const calcPjTimer =
+    brgTimerMin !== null && tibaPjMin !== null && tibaPjMin >= brgTimerMin
+      ? tibaPjMin - brgTimerMin
+      : null;
   const waktuTotal =
-    trip.waktu_tempuh_total !== null && trip.waktu_tempuh_total !== undefined
-      ? Number(trip.waktu_tempuh_total)
-      : waktuPos;
+    calcPjTimer !== null
+      ? calcPjTimer
+      : trip.waktu_tempuh_total !== null && trip.waktu_tempuh_total !== undefined
+        ? Number(trip.waktu_tempuh_total)
+        : 0;
   const jarakKm = Number(trip.jarak_km || (arah.startsWith("BULUPITU") ? 29 : 43));
   const efektifMenit = waktuPos > 0 ? waktuPos : waktuTotal;
   const gasSpeed =
@@ -537,7 +880,10 @@ export function computeTripMetrics(
     waktuTotal,
     jarakKm,
     kecepatanKmh,
-    matchedMaster: Boolean(master && isRealPramudi(master.pramudi)),
+    matchedMaster: Boolean(
+      (opMatch && isRealPramudi(opMatch.nama_pramudi)) ||
+        (master && isRealPramudi(master.pramudi))
+    ),
   };
 }
 
@@ -553,6 +899,7 @@ export function getDataPpaRecords(data: DashboardData): DataPpaRecord[] {
 
   const trips = data.rekonsiliasi?.per_perjalanan || [];
   const masterRecords = getMasterRitRecords(data);
+  const operasionalRecords = getDataOperasionalRecords(data);
   const sourceList = rawPpa.length > 0 ? rawPpa : trips;
 
   return sourceList.map((rec) => {
@@ -574,6 +921,13 @@ export function getDataPpaRecords(data: DashboardData): DataPpaRecord[] {
       rec.rit || rec.RIT || (ritMatch ? ritMatch[1] : "-")
     ).toUpperCase();
 
+    const opMatch = findOperasionalRecord(operasionalRecords, {
+      id_perjalanan: idStr,
+      tanggal,
+      armada,
+      rit,
+    });
+
     const master =
       masterRecords.find(
         (m) =>
@@ -593,8 +947,13 @@ export function getDataPpaRecords(data: DashboardData): DataPpaRecord[] {
           String(t.rit).toUpperCase() === rit)
     );
 
-    const candidatePramudi =
-      rec.pramudi || rec.PRAMUDI || rec.nama_pramudi || tripMatch?.pramudi || master?.pramudi;
+    const candidatePramudi = isRealPramudi(opMatch?.nama_pramudi)
+      ? opMatch?.nama_pramudi
+      : isRealPramudi(rec.pramudi || rec.PRAMUDI || rec.nama_pramudi)
+        ? rec.pramudi || rec.PRAMUDI || rec.nama_pramudi
+        : isRealPramudi(tripMatch?.pramudi)
+          ? tripMatch?.pramudi
+          : master?.pramudi;
     const pramudi = String(candidatePramudi || "-").trim();
 
     const arah = normalizeArahLabel(
@@ -709,67 +1068,119 @@ export function extractTripBreakdown(
     DISABILITAS: 0,
   };
 
-  if (trip.kategori_rincian?.tunai) {
-    REKAP_CATEGORIES.forEach((c) => {
-      katTunai[c] = Number(trip.kategori_rincian?.tunai?.[c] || 0);
-      katNonTunai[c] = Number(trip.kategori_rincian?.nontunai?.[c] || 0);
-    });
-  } else {
-    const detailHalte = Array.isArray(trip.detail_halte) ? trip.detail_halte : [];
-    const rawCat: Record<CategoryKey, number> = {
-      UMUM: 0,
-      PELAJAR: 0,
-      BURUH: 0,
-      LANSIA: 0,
-      VETERAN: 0,
-      DISABILITAS: 0,
-    };
-    detailHalte.forEach((h) => {
-      rawCat.UMUM += Number(h.umum || 0);
-      rawCat.PELAJAR += Number(h.pelajar || 0);
-      rawCat.BURUH += Number(h.buruh || 0);
-      rawCat.LANSIA += Number(h.lansia || 0);
-      rawCat.VETERAN += Number(h.veteran || 0);
-      rawCat.DISABILITAS += Number(h.disabilitas || 0);
-    });
-    let sumRaw = REKAP_CATEGORIES.reduce((s, c) => s + rawCat[c], 0);
-    if (sumRaw === 0 && totalPnp > 0) {
-      rawCat.UMUM = totalPnp;
-      sumRaw = totalPnp;
-    }
-    if (sumRaw > 0) {
+  const detailHalte = Array.isArray(trip.detail_halte)
+    ? trip.detail_halte.filter((h) => !h.is_synthetic)
+    : [];
+  const dhHasMethodSplit = detailHalte.some((h) => Boolean(h.tunai_kat || h.nontunai_kat));
+  const dhCat: Record<CategoryKey, number> = {
+    UMUM: 0,
+    PELAJAR: 0,
+    BURUH: 0,
+    LANSIA: 0,
+    VETERAN: 0,
+    DISABILITAS: 0,
+  };
+  const dhTunai: Record<CategoryKey, number> = {
+    UMUM: 0,
+    PELAJAR: 0,
+    BURUH: 0,
+    LANSIA: 0,
+    VETERAN: 0,
+    DISABILITAS: 0,
+  };
+  const dhNonTunai: Record<CategoryKey, number> = {
+    UMUM: 0,
+    PELAJAR: 0,
+    BURUH: 0,
+    LANSIA: 0,
+    VETERAN: 0,
+    DISABILITAS: 0,
+  };
+  detailHalte.forEach((h) => {
+    dhCat.UMUM += Number(h.umum || 0);
+    dhCat.PELAJAR += Number(h.pelajar || 0);
+    dhCat.BURUH += Number(h.buruh || 0);
+    dhCat.LANSIA += Number(h.lansia || 0);
+    dhCat.VETERAN += Number(h.veteran || 0);
+    dhCat.DISABILITAS += Number(h.disabilitas || 0);
+    if (h.tunai_kat || h.nontunai_kat) {
       REKAP_CATEGORIES.forEach((c) => {
-        const share = rawCat[c] / sumRaw;
-        katTunai[c] = Math.round(pnpTunaiGabungan * share);
-        katNonTunai[c] = Math.round(pnpNonTunai * share);
+        dhTunai[c] += Number(h.tunai_kat?.[c] || 0);
+        dhNonTunai[c] += Number(h.nontunai_kat?.[c] || 0);
       });
-    } else if (globalDist?.kategori_penumpang) {
-      const gk = globalDist.kategori_penumpang;
-      const sumGk = REKAP_CATEGORIES.reduce((s, c) => s + Number(gk[c] || 0), 0);
-      if (sumGk > 0) {
-        let remTunai = pnpTunaiGabungan;
-        let remNonTunai = pnpNonTunai;
-        REKAP_CATEGORIES.forEach((c, idx) => {
-          if (idx === REKAP_CATEGORIES.length - 1) {
-            katTunai[c] = Math.max(0, remTunai);
-            katNonTunai[c] = Math.max(0, remNonTunai);
-          } else {
-            const share = Number(gk[c] || 0) / sumGk;
-            const tVal = Math.min(remTunai, Math.round(pnpTunaiGabungan * share));
-            const nVal = Math.min(remNonTunai, Math.round(pnpNonTunai * share));
-            katTunai[c] = tVal;
-            katNonTunai[c] = nVal;
-            remTunai -= tVal;
-            remNonTunai -= nVal;
-          }
-        });
+    }
+  });
+  const dhSum = REKAP_CATEGORIES.reduce((s, c) => s + dhCat[c], 0);
+  const dhNonUmum =
+    dhCat.PELAJAR + dhCat.BURUH + dhCat.LANSIA + dhCat.VETERAN + dhCat.DISABILITAS;
+
+  const kr = trip.kategori_rincian;
+  const krSum = kr
+    ? REKAP_CATEGORIES.reduce(
+        (s, c) => s + Number(kr.tunai?.[c] || 0) + Number(kr.nontunai?.[c] || 0),
+        0
+      )
+    : 0;
+  const krNonUmum = kr
+    ? (["PELAJAR", "BURUH", "LANSIA", "VETERAN", "DISABILITAS"] as CategoryKey[]).reduce(
+        (s, c) => s + Number(kr.tunai?.[c] || 0) + Number(kr.nontunai?.[c] || 0),
+        0
+      )
+    : 0;
+
+  if (krSum > 0 && (krNonUmum > 0 || dhNonUmum === 0)) {
+    REKAP_CATEGORIES.forEach((c) => {
+      katTunai[c] = Number(kr?.tunai?.[c] || 0);
+      katNonTunai[c] = Number(kr?.nontunai?.[c] || 0);
+    });
+  } else if (dhHasMethodSplit && dhSum > 0) {
+    REKAP_CATEGORIES.forEach((c) => {
+      katTunai[c] = dhTunai[c];
+      katNonTunai[c] = dhNonTunai[c];
+    });
+  } else if (dhSum > 0) {
+    let remTunai = pnpTunaiGabungan;
+    let remNonTunai = pnpNonTunai;
+    REKAP_CATEGORIES.forEach((c, idx) => {
+      if (idx === REKAP_CATEGORIES.length - 1) {
+        katTunai[c] = Math.max(0, remTunai);
+        katNonTunai[c] = Math.max(0, remNonTunai);
       } else {
-        katTunai.UMUM = pnpTunaiGabungan;
-        katNonTunai.UMUM = pnpNonTunai;
+        const share = dhCat[c] / dhSum;
+        const tVal = Math.min(remTunai, Math.round(pnpTunaiGabungan * share));
+        const nVal = Math.min(remNonTunai, Math.round(pnpNonTunai * share));
+        katTunai[c] = tVal;
+        katNonTunai[c] = nVal;
+        remTunai -= tVal;
+        remNonTunai -= nVal;
       }
-    } else {
-      katTunai.UMUM = pnpTunaiGabungan;
-      katNonTunai.UMUM = pnpNonTunai;
+    });
+  } else if (globalDist?.kategori_penumpang) {
+    const gk = globalDist.kategori_penumpang;
+    const sumGk = REKAP_CATEGORIES.reduce((s, c) => s + Number(gk[c] || 0), 0);
+    const nonUmumGk =
+      Number(gk.PELAJAR || 0) +
+      Number(gk.BURUH || 0) +
+      Number(gk.LANSIA || 0) +
+      Number(gk.VETERAN || 0) +
+      Number(gk.DISABILITAS || 0);
+    if (sumGk > 0 && nonUmumGk > 0) {
+      let remTunai = pnpTunaiGabungan;
+      let remNonTunai = pnpNonTunai;
+      REKAP_CATEGORIES.forEach((c, idx) => {
+        if (idx === REKAP_CATEGORIES.length - 1) {
+          katTunai[c] = Math.max(0, remTunai);
+          katNonTunai[c] = Math.max(0, remNonTunai);
+        } else {
+          const share = Number(gk[c] || 0) / sumGk;
+          const tVal = Math.min(remTunai, Math.round(pnpTunaiGabungan * share));
+          const nVal = Math.min(remNonTunai, Math.round(pnpNonTunai * share));
+          katTunai[c] = tVal;
+          katNonTunai[c] = nVal;
+          remTunai -= tVal;
+          remNonTunai -= nVal;
+        }
+      });
     }
   }
 

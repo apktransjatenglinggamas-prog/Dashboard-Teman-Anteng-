@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { BrandMark } from "./BrandMark";
+import { EndpointFooterWidget } from "./EndpointFooterWidget";
 import type { UserSession } from "../types/dashboard";
 import { authenticateWithGas } from "../services/api";
 
@@ -37,16 +38,11 @@ export function LoginView({
       const user = await authenticateWithGas(trimmedUrl, trimmedUser, trimmedPass);
       onLoginSuccess(user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (/salah|tidak valid|gagal|unauthorized/i.test(msg)) {
-        setErrorMsg(msg);
-      } else {
-        onLoginSuccess({
-          username: trimmedUser,
-          nama: trimmedUser.toUpperCase(),
-          role: "SPV",
-        });
-      }
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : "Gagal memverifikasi akun. Periksa username, password, atau peran (khusus KOORLAY & ADMIN)."
+      );
     } finally {
       setLoading(false);
     }
@@ -63,31 +59,11 @@ export function LoginView({
             </span>
           </div>
           <h1 className="text-lg font-bold text-slate-900 dark:text-white mt-4">
-            Masuk Dashboard Operasional
+            DASHBOARD OPERASIONAL
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Autentikasi akun operasional Teman Anteng berbasis USER_LOGIN &amp; hak akses peran.
-          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div>
-            <label
-              htmlFor="apiUrlInput"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-            >
-              Endpoint Web App Google Apps Script
-            </label>
-            <input
-              id="apiUrlInput"
-              type="url"
-              value={apiUrl}
-              onChange={(e) => onApiUrlChange(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-800 dark:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-              required
-            />
-          </div>
-
           <div>
             <label
               htmlFor="usernameInput"
@@ -100,7 +76,7 @@ export function LoginView({
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Contoh: admin / spv / ali1"
+              placeholder="Masukkan username"
               className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#0b1120] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               required
             />
@@ -140,30 +116,13 @@ export function LoginView({
           >
             {loading ? "Memverifikasi..." : "Masuk ke Dashboard"}
           </button>
-
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              Uji cepat tanpa kredensial:
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                onLoginSuccess({
-                  username: "spv_kor01",
-                  nama: "Supervisor Koridor 1",
-                  role: "SPV",
-                })
-              }
-              className="text-xs font-semibold text-sky-700 dark:text-sky-300 hover:text-sky-600 dark:hover:text-sky-200 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 px-3 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800/70 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Masuk Mode Demo (SPV)
-            </button>
-          </div>
         </form>
       </div>
-      <p className="mt-4 text-[11px] text-center text-slate-500 dark:text-slate-400">
-        Dibuat Oleh Ali Setiadi
-      </p>
+
+      <div className="mt-6 w-full max-w-md flex items-center justify-between px-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <span>Dibuat Oleh Ali Setiadi</span>
+        <EndpointFooterWidget apiUrl={apiUrl} onApiUrlChange={onApiUrlChange} />
+      </div>
     </section>
   );
 }

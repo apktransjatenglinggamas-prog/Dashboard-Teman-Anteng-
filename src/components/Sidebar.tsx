@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, LogOut, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, LayoutGrid, LogOut, X } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import type { PageKey, UserSession } from "../types/dashboard";
 
@@ -8,6 +8,8 @@ interface SidebarProps {
   activePage: PageKey;
   onSelectPage: (page: PageKey) => void;
   dataSourceMode: "loading" | "live" | "fallback";
+  onSwitchToAdministrasi: () => void;
+  onBackToPortalSelection: () => void;
   onLogout: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -15,6 +17,7 @@ interface SidebarProps {
 
 const PRIMARY_NAV: { key: PageKey; label: string }[] = [
   { key: "penumpang", label: "Penumpang & Pendapatan Hari Ini" },
+  { key: "manifest", label: "Data Manifest & Operasional" },
   { key: "pencarian", label: "Pencarian ID Perjalanan" },
   { key: "rekapitulasi", label: "Rekapitulasi Penumpang & Pendapatan" },
 ];
@@ -39,6 +42,8 @@ export function Sidebar({
   activePage,
   onSelectPage,
   dataSourceMode,
+  onSwitchToAdministrasi,
+  onBackToPortalSelection,
   onLogout,
   mobileOpen,
   onCloseMobile,
@@ -176,12 +181,34 @@ export function Sidebar({
         </nav>
       </div>
 
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
         <div
           className={`text-[11px] font-medium px-2.5 py-1.5 rounded-lg border ${statusStyle}`}
         >
           {statusText}
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            onSwitchToAdministrasi();
+          }}
+          className="w-full py-2 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border border-emerald-200 dark:border-emerald-500/30 rounded-lg transition-colors cursor-pointer"
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+          <span>Ke Halaman Administrasi</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            onBackToPortalSelection();
+          }}
+          className="w-full py-2 px-3 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors cursor-pointer"
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Pilih Halaman Portal</span>
+        </button>
         <button
           type="button"
           onClick={onLogout}

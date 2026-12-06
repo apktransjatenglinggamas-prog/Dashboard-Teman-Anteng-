@@ -1,22 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AdminSidebar, ADMIN_NAV_ITEMS } from "./components/AdminSidebar";
+import { AdminTopBar } from "./components/AdminTopBar";
 import { LoginView } from "./components/LoginView";
+import { PortalSelectionView } from "./components/PortalSelectionView";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { DEFAULT_GAS_URL, DEMO_DATA, PAGE_META } from "./data/demoData";
+import { EndpointFooterWidget } from "./components/EndpointFooterWidget";
+import { AdministrasiPage } from "./pages/AdministrasiPage";
 import { AiAnalisaPage } from "./pages/AiAnalisaPage";
 import { HeadwayPage } from "./pages/HeadwayPage";
 import { KecepatanPage } from "./pages/KecepatanPage";
 import { KendalaPage } from "./pages/KendalaPage";
 import { LostFoundPage } from "./pages/LostFoundPage";
+import { ManifestPage } from "./pages/ManifestPage";
 import { PencarianPerjalananPage } from "./pages/PencarianPerjalananPage";
 import { PenumpangHariIniPage } from "./pages/PenumpangHariIniPage";
 import { PerolehanEntityPage } from "./pages/PerolehanEntityPage";
 import { RekapitulasiPage } from "./pages/RekapitulasiPage";
 import { WaktuTempuhPage } from "./pages/WaktuTempuhPage";
-import { fetchDualScopeDashboardFromGas } from "./services/api";
+import { fetchDualScopeDashboardFromGas, isAllowedDashboardRole } from "./services/api";
 import type {
+  AdminPageKey,
   DashboardData,
   PageKey,
+  PortalMode,
   ThemeMode,
   UserSession,
 } from "./types/dashboard";
@@ -28,15 +36,23 @@ const AUTO_REFRESH_INTERVAL_MS = 30_000;
 export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem(GAS_URL_STORAGE_KEY) || DEFAULT_GAS_URL;
+      const stored = (localStorage.getItem(GAS_URL_STORAGE_KEY) || "").trim();
+      if (/^https:\/\/(script\.google\.com|[^/]+\.googleusercontent\.com)\//i.test(stored)) {
+        return stored;
+      }
+      return DEFAULT_GAS_URL;
     } catch {
       return DEFAULT_GAS_URL;
     }
   });
   const [user, setUser] = useState<UserSession | null>(null);
+  const [activePortal, setActivePortal] = useState<PortalMode | null>(null);
   const [activePage, setActivePage] = useState<PageKey>("penumpang");
+  const [adminPage, setAdminPage] = useState<AdminPageKey>("penjualan-pramujasa");
   const [theme, setTheme] = useState<ThemeMode>("night");
   const [filterTanggal, setFilterTanggal] = useState<string>(getTodayISO());
+  const [adminStartDate, setAdminStartDate] = useState<string>(getTodayISO());
+  const [adminEndDate, setAdminEndDate] = useState<string>(getTodayISO());
   const [filterShift, setFilterShift] = useState<string>("");
   const [dailyData, setDailyData] = useState<DashboardData>(DEMO_DATA);
   const [fullData, setFullData] = useState<DashboardData>(DEMO_DATA);
@@ -189,7 +205,9 @@ export default function App() {
 
   function handleLoginSuccess(session: UserSession) {
     setUser(session);
+    setActivePortal(null);
     setActivePage("penumpang");
+    setAdminPage("penjualan-pramujasa");
   }
 
   function handleLogout() {
@@ -202,6 +220,7 @@ export default function App() {
     }
     setIsFullscreen(false);
     setMobileMenuOpen(false);
+    setActivePortal(null);
     setUser(null);
   }
 
@@ -227,6 +246,86 @@ export default function App() {
     );
   }
 
+  if (!activePortal) {
+    return (
+      <PortalSelectionView
+        user={user}
+        theme={theme}
+        onThemeChange={setTheme}
+        onSelectPortal={(portal) => {
+          setMobileMenuOpen(false);
+          setActivePortal(portal);
+        }}
+        onLogout={handleLogout}
+        apiUrl={apiUrl}
+        onApiUrlChange={handleApiUrlChange}
+      />
+    );
+  }
+
+  if (activePortal === "administrasi") {
+    const adminMeta =
+      ADMIN_NAV_ITEMS.find((item) => item.key === adminPage) || ADMIN_NAV_ITEMS[0];
+    return (
+      <div className="min-h-screen flex flex-col lg:flex-row bg-slate-100 dark:bg-[#090d16] text-slate-900 dark:text-slate-100">
+        <AdminSidebar
+          user={user}
+          activePage={adminPage}
+          onSelectPage={setAdminPage}
+          dataSourceMode={dataSourceMode}
+          onSwitchToOperasional={() => {
+            setMobileMenuOpen(false);
+            setActivePortal("operasional");
+          }}
+          onBackToPortalSelection={() => {
+            setMobileMenuOpen(false);
+            setActivePortal(null);
+          }}
+          onLogout={handleLogout}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+
+        <div className="flex-1 flex flex-col min-w-0">
+          <AdminTopBar
+            title={adminMeta.label}
+            subtitle={adminMeta.subtitle}
+            theme={theme}
+            onThemeChange={setTheme}
+            startDate={adminStartDate}
+            onStartDateChange={setAdminStartDate}
+            endDate={adminEndDate}
+            onEndDateChange={setAdminEndDate}
+            onRefresh={() =>
+              loadData(apiUrl, filterTanggal, filterShift, {
+                background: false,
+                forceSync: true,
+              })
+            }
+            isLoading={isLoading}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          />
+
+          <main className="p-4 sm:p-6 flex-1 max-w-[1600px] w-full mx-auto">
+            <AdministrasiPage
+              activePage={adminPage}
+              data={fullData}
+              user={user}
+              startDate={adminStartDate}
+              endDate={adminEndDate}
+              isLoading={isLoading}
+            />
+          </main>
+
+          <footer className="px-4 sm:px-6 pb-4 pt-1 flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Dibuat Oleh Ali Setiadi</span>
+            <EndpointFooterWidget apiUrl={apiUrl} onApiUrlChange={handleApiUrlChange} />
+          </footer>
+        </div>
+      </div>
+    );
+  }
+
   const meta = PAGE_META[activePage] || PAGE_META.penumpang;
 
   return (
@@ -237,6 +336,14 @@ export default function App() {
           activePage={activePage}
           onSelectPage={setActivePage}
           dataSourceMode={dataSourceMode}
+          onSwitchToAdministrasi={() => {
+            setMobileMenuOpen(false);
+            setActivePortal("administrasi");
+          }}
+          onBackToPortalSelection={() => {
+            setMobileMenuOpen(false);
+            setActivePortal(null);
+          }}
           onLogout={handleLogout}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -274,6 +381,19 @@ export default function App() {
               data={dailyData}
               filterTanggal={filterTanggal}
               theme={theme}
+            />
+          )}
+          {activePage === "manifest" && isAllowedDashboardRole(user.role) && (
+            <ManifestPage
+              apiUrl={apiUrl}
+              user={user}
+              filterTanggal={filterTanggal}
+              onRefreshDashboard={() =>
+                loadData(apiUrl, filterTanggal, filterShift, {
+                  background: true,
+                  forceSync: true,
+                })
+              }
             />
           )}
           {activePage === "pencarian" && <PencarianPerjalananPage data={fullData} />}
@@ -324,11 +444,12 @@ export default function App() {
           )}
           {activePage === "kendala" && <KendalaPage data={fullData} />}
           {activePage === "lostfound" && <LostFoundPage data={fullData} />}
-          {activePage === "ai" && <AiAnalisaPage data={dailyData} />}
+          {activePage === "ai" && <AiAnalisaPage data={fullData} />}
         </main>
 
-        <footer className="px-4 sm:px-6 pb-4 pt-1 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          Dibuat Oleh Ali Setiadi
+        <footer className="px-4 sm:px-6 pb-4 pt-1 flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+          <span>Dibuat Oleh Ali Setiadi</span>
+          <EndpointFooterWidget apiUrl={apiUrl} onApiUrlChange={handleApiUrlChange} />
         </footer>
       </div>
     </div>

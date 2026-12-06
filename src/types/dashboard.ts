@@ -1,7 +1,19 @@
 export type ThemeMode = "night" | "light";
 
+export type PortalMode = "operasional" | "administrasi";
+
+export type AdminPageKey =
+  | "penjualan-pramujasa"
+  | "ringkasan-perjalanan"
+  | "setoran-kasir"
+  | "data-pramujasa"
+  | "data-ppa"
+  | "data-ppt"
+  | "data-lostfound";
+
 export type PageKey =
   | "penumpang"
+  | "manifest"
   | "pencarian"
   | "rekapitulasi"
   | "perolehan-pramujasa"
@@ -58,6 +70,9 @@ export interface HalteDetail {
   naik?: number;
   penumpang?: number;
   total_penumpang?: number;
+  tunai_kat?: Partial<Record<CategoryKey, number>>;
+  nontunai_kat?: Partial<Record<CategoryKey, number>>;
+  is_synthetic?: boolean;
 }
 
 export interface MetodeRincian {
@@ -79,6 +94,7 @@ export interface TripRecord {
   terminal_akhir?: string;
   arah?: string;
   jam_berangkat?: string;
+  jam_berangkat_timer?: string;
   jam_berangkat_aktual?: string;
   jam_tiba_akhir?: string;
   jam_tiba_pramujasa?: string;
@@ -91,6 +107,12 @@ export interface TripRecord {
   pramujasa: string;
   kasir: string;
   pramudi: string;
+  timer?: string;
+  ppa?: string;
+  ppt?: string;
+  pola_operasional?: string;
+  status_perjalanan?: string;
+  id_manifest?: string;
   penumpang_pramujasa: number;
   penumpang_kasir: number;
   penumpang_turun: number;
@@ -103,6 +125,11 @@ export interface TripRecord {
   kategori_rincian?: {
     tunai?: Partial<Record<CategoryKey, number>>;
     nontunai?: Partial<Record<CategoryKey, number>>;
+    manual_kat?: Partial<Record<CategoryKey, number>>;
+    tunai_kat?: Partial<Record<CategoryKey, number>>;
+    qris_kat?: Partial<Record<CategoryKey, number>>;
+    tap_kat?: Partial<Record<CategoryKey, number>>;
+    si_anteng_kat?: Partial<Record<CategoryKey, number>>;
   };
   jarak_km?: number;
   kecepatan_rata_rata?: number | null;
@@ -176,6 +203,57 @@ export interface DashboardData {
     kapasitas_bus: number;
   };
   master_rit: MasterRitRecord[];
+  data_operasional?: DataOperasionalRow[];
+  timer_by_trip?: Record<
+    string,
+    {
+      jadwal_berangkat?: string;
+      jam_berangkat_aktual?: string;
+      jam_tiba_aktual?: string;
+    }
+  >;
+  pramujasa_by_trip?: Record<
+    string,
+    {
+      pramujasa?: string;
+      jam_tiba?: string;
+    }
+  >;
+  ppt_by_trip?: Record<
+    string,
+    {
+      ppt?: string;
+      pnp_ppt?: number;
+      tunai?: number;
+      nontunai?: number;
+      pendapatan?: number;
+    }
+  >;
+  data_ppt?: Array<{
+    id_ppt_transaksi: string;
+    tanggal: string;
+    shift: string;
+    id_ppt: string;
+    nama_ppt?: string;
+    id_lokasi: string;
+    nama_halte: string;
+    total_tunai: number;
+    total_qris?: number;
+    total_tapping?: number;
+    total_si_anteng?: number;
+    total_non_tunai: number;
+    total_penumpang: number;
+    total_pendapatan_rp: number;
+    tunai_kat?: Partial<Record<CategoryKey, number>>;
+    qris_kat?: Partial<Record<CategoryKey, number>>;
+    tap_kat?: Partial<Record<CategoryKey, number>>;
+    si_anteng_kat?: Partial<Record<CategoryKey, number>>;
+  }>;
+  master_petugas?: {
+    pramujasa: MasterOption[];
+    timer: MasterOption[];
+    ppa: MasterOption[];
+  };
   kpi: {
     total_perjalanan?: number;
     total_penumpang_kasir: number;
@@ -236,3 +314,146 @@ export interface TripBreakdown {
   katTunai: Record<CategoryKey, number>;
   katNonTunai: Record<CategoryKey, number>;
 }
+
+export type PolaOperasional = "REGULER" | "WEEKEND" | "LIBUR1" | "LIBUR2";
+
+export interface MasterOption {
+  id: string;
+  nama: string;
+  status?: string;
+  awal_operasional?: string;
+  role_label?: string;
+}
+
+export interface MasterArmadaItem {
+  id_armada: string;
+  nopol: string;
+  awal_operasional: string;
+  status_armada: string;
+  status_operasi: string;
+}
+
+export interface MasterJadwalItem {
+  id_jadwal: string;
+  id_koridor: string;
+  id_armada: string;
+  id_rit: string;
+  pola_operasional: string;
+  jam_berangkat: string;
+  shift: string;
+  status: string;
+  no_rit_harian: string;
+}
+
+export interface DataManifestRow {
+  id_manifest: string;
+  tanggal_operasional: string;
+  id_koridor: string;
+  id_armada: string;
+  pola_operasional: string;
+  id_pramudi: string;
+  id_timer_shift1: string;
+  id_timer_shift2: string;
+  id_pramujasa_shift1: string;
+  id_pramujasa_shift2: string;
+  id_kasir_shift1: string;
+  id_kasir_shift2: string;
+  id_ppa_shift1: string;
+  id_ppa_shift2: string;
+  id_ppt_bulupitu?: string;
+  id_ppt_bukateja?: string;
+  id_ppt_shift1?: string;
+  id_ppt_shift2?: string;
+  status_generate: string;
+  status_operasional: string;
+  created_at?: string;
+  update_at?: string;
+  created_by?: string;
+  update_by?: string;
+  keterangan?: string;
+}
+
+export interface StationOfficersConfig {
+  timer_bp_s1: string;
+  timer_bp_s2: string;
+  timer_bk_s1: string;
+  timer_bk_s2: string;
+  kasir_bp_s1: string;
+  kasir_bp_s2: string;
+  kasir_bk_s1: string;
+  kasir_bk_s2: string;
+  ppa_jompo_s1: string;
+  ppa_jompo_s2: string;
+  ppa_pbg_s1: string;
+  ppa_pbg_s2: string;
+  ppt_bp_s1: string;
+  ppt_bp_s2: string;
+  ppt_bk_s1: string;
+  ppt_bk_s2: string;
+}
+
+export interface DataOperasionalRow {
+  id_perjalanan: string;
+  id_manifest: string;
+  tanggal_operasional: string;
+  id_koridor: string;
+  id_jadwal: string;
+  id_armada: string;
+  id_rit: string;
+  id_rit_harian: string;
+  pola_operasional: string;
+  terminal_awal?: string;
+  terminal_akhir?: string;
+  jam_berangkat: string;
+  id_pramudi: string;
+  nama_pramudi: string;
+  id_pramujasa: string;
+  nama_pramujasa: string;
+  id_timer: string;
+  nama_timer: string;
+  id_kasir: string;
+  nama_kasir: string;
+  id_ppa: string;
+  nama_ppa: string;
+  id_ppa_jompo?: string;
+  nama_ppa_jompo?: string;
+  id_ppa_purbalingga?: string;
+  nama_ppa_purbalingga?: string;
+  id_ppt?: string;
+  nama_ppt?: string;
+  id_ppt_bulupitu?: string;
+  id_ppt_bukateja?: string;
+  id_ppt_bp?: string;
+  nama_ppt_bp?: string;
+  id_ppt_bk?: string;
+  nama_ppt_bk?: string;
+  status_perjalanan: string;
+  keterangan: string;
+  created_at?: string;
+  created_by?: string;
+  updated_at?: string;
+  updated_by?: string;
+  status_ai?: string;
+}
+
+export interface ManifestBundle {
+  tanggal: string;
+  station_officers?: StationOfficersConfig;
+  masters: {
+    armada: MasterArmadaItem[];
+    jadwal: MasterJadwalItem[];
+    rit: Record<string, string>[];
+    pramudi: MasterOption[];
+    pramujasa: MasterOption[];
+    timer: MasterOption[];
+    ppa: MasterOption[];
+    ppt: MasterOption[];
+    kasir: MasterOption[];
+    admin_kantor: MasterOption[];
+    koorlay: MasterOption[];
+  };
+  manifest_rows: DataManifestRow[];
+  operasional_rows: DataOperasionalRow[];
+}
+
+
