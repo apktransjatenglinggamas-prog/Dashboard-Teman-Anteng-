@@ -13,6 +13,7 @@ import { normalizeApiPayload } from "../utils/dashboardLogic";
 const SHEET_IDS_CLIENT = {
   MASTER_DB: "1YV4mBF9uswh2YC5ZLM5aMR_xHS1CzFhFaryTZ-xP8zA",
   DB_OPERASIONAL: "1HjjitWcluc4A4_c_GJIk5UixdfVskB6cGK640RWSgPE",
+  DB_PRAMUJASA: "18hJbl_pU9j2VPt3whlo8fF46DWmlUg51ovAizE5wkiA",
 } as const;
 
 export function isAllowedDashboardRole(role?: string): boolean {
@@ -143,6 +144,104 @@ async function fetchSheetCsvClient(
   } catch {
     return [];
   }
+}
+
+function parseLooseNum(val: unknown): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const s = val.trim();
+    if (!s || s === "-" || s.toUpperCase().includes("#ERROR")) return 0;
+    const n = Number(
+      s
+        .replace(/Rp/gi, "")
+        .replace(/\s+/g, "")
+        .replace(/\.(?=\d{3}(\D|$))/g, "")
+        .replace(",", ".")
+    );
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function sumDetailCategory(
+  row: Record<string, string>,
+  suffix: "UMUM" | "BURUH" | "PELAJAR" | "LANSIA" | "DISABILITAS" | "VETERAN"
+): number {
+  const prefixes = ["TUNAI_", "NONTUNAI_", "NON_TUNAI_", "MANUAL_", "PPT_"];
+  let total = 0;
+  for (const p of prefixes) {
+    const k = `${p}${suffix}`;
+    if (row[k] !== undefined) {
+      total += parseLooseNum(row[k]);
+    }
+  }
+  return total;
+}
+
+async function fetchPramujasaDetailRowsDirectClient(
+  tanggal: string
+): Promise<Record<string, unknown>[]> {
+  const compactDate = String(tanggal || "").replace(/\D+/g, "");
+  const candidateSheets: string[] = [];
+
+  if (compactDate.length === 8) {
+    candidateSheets.push(`DETAIL_${compactDate}`);
+  }
+  candidateSheets.push("DETAIL_20261207", "DETAIL_20261205", "DETAIL_20121202", "DATA_PRAMUJASA");
+
+  const uniqueSheets = Array.from(new Set(candidateSheets));
+  const collected: Record<string, unknown>[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const sheetName of uniqueSheets) {
+    const rows = await fetchSheetCsvClient(SHEET_IDS_CLIENT.DB_PRAMUJASA, sheetName);
+    if (rows.length === 0) continue;
+
+    for (const r of rows) {
+      const idDetail = (r.ID_DETAIL || r.ID_PRAMUJASA_TRANSAKSI || "").trim();
+      const idPerjalanan = (r.ID_PERJALANAN || "").trim();
+      const idHalte = (r.ID_HALTE || r.ID_LOKASI || "").trim();
+      const tglRow = (r.TANGGAL || "").trim();
+      if (!idHalte && !idPerjalanan) continue;
+
+      const dedupKey = `${sheetName}|${idDetail}|${idPerjalanan}|${idHalte}|${tglRow}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      collected.push({
+        ...r,
+        ID_DETAIL: idDetail,
+        ID_PRAMUJASA_TRANSAKSI: (r.ID_PRAMUJASA_TRANSAKSI || idDetail).trim(),
+        TANGGAL: tglRow,
+        KORIDOR: (r.KORIDOR || "KOR01").trim(),
+        ID_PERJALANAN: idPerjalanan,
+        ID_ARMADA: (r.ID_ARMADA || "").trim(),
+        RIT: (r.RIT || "").trim(),
+        SHIFT: (r.SHIFT || "").trim(),
+        ID_LOKASI: idHalte,
+        ID_HALTE: idHalte,
+        NAMA_HALTE: (r.NAMA_HALTE || "").trim(),
+        JAM_TIBA: (r.JAM_TIBA || "").trim(),
+        TOTAL_TUNAI: parseLooseNum(r.TOTAL_TUNAI),
+        TOTAL_NON_TUNAI: parseLooseNum(r.TOTAL_NON_TUNAI ?? r.TOTAL_NONTUNAI),
+        TOTAL_MANUAL: parseLooseNum(r.TOTAL_MANUAL),
+        TOTAL_PPT: parseLooseNum(r.TOTAL_PPT),
+        TOTAL_PNP_NAIK: parseLooseNum(r.TOTAL_NAIK ?? r.TOTAL_PNP_NAIK),
+        TOTAL_PNP_PPT: parseLooseNum(r.TOTAL_PPT ?? r.TOTAL_PNP_PPT),
+        TOTAL_PNP_TURUN: parseLooseNum(r.TOTAL_TURUN ?? r.TOTAL_PNP_TURUN),
+        TOTAL_PNP_TRANSIT: parseLooseNum(r.TOTAL_TRANSIT ?? r.TOTAL_PNP_TRANSIT),
+        TOTAL_PENDAPATAN_RP: r.TOTAL_PENDAPATAN_RP || "0",
+        UMUM: sumDetailCategory(r, "UMUM"),
+        BURUH: sumDetailCategory(r, "BURUH"),
+        PELAJAR: sumDetailCategory(r, "PELAJAR"),
+        LANSIA: sumDetailCategory(r, "LANSIA"),
+        DISABILITAS: sumDetailCategory(r, "DISABILITAS"),
+        VETERAN: sumDetailCategory(r, "VETERAN"),
+      });
+    }
+  }
+
+  return collected;
 }
 
 async function fetchGasJson(apiUrl: string, params: Record<string, string>) {
@@ -1073,7 +1172,27 @@ export async function fetchDashboardFromGas(
       }
     }
 
-    return normalizeApiPayload(json.data, tanggal || "SEMUA");
+    const normalized = normalizeApiPayload(json.data, tanggal || "SEMUA");
+
+    const existingDetailRows = Array.isArray(
+      (json.data as Record<string, unknown>)?.detailRows
+    )
+      ? ((json.data as Record<string, unknown>).detailRows as Record<string, unknown>[])
+      : [];
+
+    let detailRows = existingDetailRows;
+    if (detailRows.length === 0) {
+      try {
+        detailRows = await fetchPramujasaDetailRowsDirectClient(tanggal);
+      } catch {
+        detailRows = [];
+      }
+    }
+
+    return {
+      ...(normalized as object),
+      detailRows,
+    } as unknown as DashboardData;
   }
   throw new Error(json?.message || "Respon API tidak sesuai");
 }
@@ -1607,4 +1726,3 @@ export async function updateRitStatusOnGas(
   }
   throw new Error(msg);
 }
-

@@ -12,10 +12,12 @@ import {
 import { BrandMark } from "./BrandMark";
 import type { AdminPageKey, UserSession } from "../types/dashboard";
 
+export type ExtendedAdminPageKey = AdminPageKey | "rekap-penumpang-perhalte";
+
 interface AdminSidebarProps {
   user: UserSession;
-  activePage: AdminPageKey;
-  onSelectPage: (page: AdminPageKey) => void;
+  activePage: ExtendedAdminPageKey;
+  onSelectPage: (page: ExtendedAdminPageKey) => void;
   dataSourceMode: "loading" | "live" | "fallback";
   onSwitchToOperasional: () => void;
   onBackToPortalSelection: () => void;
@@ -25,57 +27,22 @@ interface AdminSidebarProps {
 }
 
 export const ADMIN_NAV_ITEMS: {
-  key: AdminPageKey;
+  key: ExtendedAdminPageKey;
   label: string;
   subtitle: string;
   section?: "database" | "perubahan-tugas";
 }[] = [
   {
-    key: "penjualan-pramujasa",
-    label: "Laporan Penjualan Per Pramujasa",
-    subtitle: "Rekap penjualan tiket Manual, E-Ticket, QRIS, Tapping & Si Anteng per petugas",
-    section: "database",
-  },
-  {
-    key: "ringkasan-perjalanan",
-    label: "Data Operasional & Perjalanan",
-    subtitle: "Rekap gabungan perjalanan, petugas, penumpang, pendapatan & waktu tempuh",
-    section: "database",
-  },
-  {
-    key: "setoran-kasir",
-    label: "Tarik Data Kasir",
-    subtitle: "Rincian penumpang per metode bayar (Tunai, Non-Tunai, Manual, PPT) & pendapatan",
-    section: "database",
-  },
-  {
-    key: "data-pramujasa",
-    label: "Tarik Data Pramujasa",
-    subtitle: "Laporan penumpang naik/turun, jam tiba & rincian metode tiket pramujasa",
-    section: "database",
-  },
-  {
-    key: "data-ppa",
-    label: "Tarik Data PPA (Pos Pantau)",
-    subtitle: "Catatan jam tiba pos pantau, waktu tempuh pos & headway armada",
-    section: "database",
-  },
-  {
-    key: "data-ppt",
-    label: "Tarik Data PPT (Penjual Tiket)",
-    subtitle: "Transaksi petugas penjual tiket berdiri sendiri per halte & shift",
-    section: "database",
-  },
-  {
-    key: "data-lostfound",
-    label: "Tarik Data Lost & Found",
-    subtitle: "Daftar barang tertinggal di armada maupun terminal beserta status penanganan",
+    key: "rekap-penumpang-perhalte",
+    label: "Rekap Penumpang Perhalte",
+    subtitle: "Pencarian & rekapitulasi penumpang per halte dari DB_PRAMUJASA",
     section: "database",
   },
   {
     key: "data-absensi",
-    label: "Tarik Data Absensi (Daftar Hadir)",
-    subtitle: "Laporan rekap kehadiran petugas (Pramudi, Pramujasa, Timer, PPA, PPT, Kasir) dari DB_ABSENSI",
+    label: "Daftar Hadir",
+    subtitle:
+      "Laporan rekap kehadiran petugas (Pramudi, Pramujasa, Timer, PPA, PPT, Kasir) dari DB_ABSENSI",
     section: "database",
   },
   {
@@ -108,7 +75,9 @@ export function AdminSidebar({
   const [perubahanTugasOpen, setPerubahanTugasOpen] = useState<boolean>(true);
 
   const databaseItems = ADMIN_NAV_ITEMS.filter((i) => i.section !== "perubahan-tugas");
-  const perubahanTugasItems = ADMIN_NAV_ITEMS.filter((i) => i.section === "perubahan-tugas");
+  const perubahanTugasItems = ADMIN_NAV_ITEMS.filter(
+    (i) => i.section === "perubahan-tugas"
+  );
 
   const statusText =
     dataSourceMode === "live"
@@ -122,7 +91,7 @@ export function AdminSidebar({
       ? "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/25"
       : "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/25";
 
-  function handleNavClick(page: AdminPageKey) {
+  function handleNavClick(page: ExtendedAdminPageKey) {
     onSelectPage(page);
     onCloseMobile();
   }
@@ -184,8 +153,7 @@ export function AdminSidebar({
             <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-1">
               {perubahanTugasItems.map((item) => {
                 const active = activePage === item.key;
-                const Icon =
-                  item.key === "perubahan-tugas-form" ? FilePlus2 : History;
+                const Icon = item.key === "perubahan-tugas-form" ? FilePlus2 : History;
                 return (
                   <button
                     key={item.key}
