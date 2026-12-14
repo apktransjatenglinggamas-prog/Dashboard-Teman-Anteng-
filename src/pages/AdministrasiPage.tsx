@@ -25,6 +25,7 @@ import {
 } from "../utils/exportReports";
 import { ADMIN_NAV_ITEMS } from "../components/AdminSidebar";
 import { PerubahanTugasPanel } from "../components/PerubahanTugasPanel";
+import { LhktPage } from "./LhktPage";
 
 interface AdministrasiPageProps {
   activePage: AdminPageKey;
@@ -1694,6 +1695,17 @@ export function AdministrasiPage({
       ],
     };
   }, [activePage, data, endDate, searchQuery, shiftFilter, startDate]);
+
+  if (activePage === "lhkt") {
+    return (
+      <LhktPage
+        data={data}
+        user={user}
+        filterTanggal={startDate}
+        theme={"light"}
+      />
+    );
+  }
 
   if (activePage === "perubahan-tugas-form" || activePage === "perubahan-tugas-riwayat") {
     return (

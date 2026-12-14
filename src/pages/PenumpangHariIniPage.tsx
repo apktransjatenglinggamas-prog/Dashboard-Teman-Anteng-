@@ -23,16 +23,30 @@ export function PenumpangHariIniPage({
       : data.meta?.filter_tanggal || getTodayISO());
   const kpi = data.kpi;
   const trips = data.rekonsiliasi?.per_perjalanan || [];
-  const totalPnp = kpi.total_penumpang_kasir || kpi.total_penumpang_pramujasa || 0;
-  const totalRev = kpi.total_pendapatan || 0;
+  const tripsHariIni =
+    filterTanggal && filterTanggal !== "SEMUA"
+      ? trips.filter((t) => !t.tanggal || String(t.tanggal).includes(filterTanggal))
+      : trips;
+
+  const totalPnp =
+    tripsHariIni.length > 0 &&
+    tripsHariIni.some((t) => Number(t.penumpang_kasir || t.penumpang_pramujasa || 0) > 0)
+      ? tripsHariIni.reduce(
+          (acc, t) => acc + Number(t.penumpang_kasir || t.penumpang_pramujasa || 0),
+          0
+        )
+      : kpi.total_penumpang_kasir || kpi.total_penumpang_pramujasa || 0;
+
+  const totalRev =
+    tripsHariIni.length > 0 && tripsHariIni.some((t) => Number(t.pendapatan || 0) > 0)
+      ? tripsHariIni.reduce((acc, t) => acc + Number(t.pendapatan || 0), 0)
+      : kpi.total_pendapatan || 0;
 
   const kapBus = Number(data.target?.kapasitas_bus || 40);
-  const tripsHariIni = filterTanggal
-    ? trips.filter((t) => !t.tanggal || String(t.tanggal).indexOf(filterTanggal) === 0)
-    : trips;
   const jumlahRit =
-    Number(kpi.total_perjalanan || 0) ||
-    (tripsHariIni.length > 0 ? tripsHariIni.length : trips.length > 0 ? trips.length : 1);
+    tripsHariIni.length > 0
+      ? tripsHariIni.length
+      : Number(kpi.total_perjalanan || 0) || (trips.length > 0 ? trips.length : 1);
   const totalKapasitas = jumlahRit * kapBus;
   const loadFactorPct = totalKapasitas > 0 ? (totalPnp / totalKapasitas) * 100 : 0;
   const clampedBarPct = Math.max(0, Math.min(100, loadFactorPct));
@@ -146,17 +160,23 @@ export function PenumpangHariIniPage({
   const { sortedPnpPramujasa, sortedRevPramujasa } = useMemo(() => {
     const map: Record<string, { nama: string; penumpang: number; pendapatan: number }> = {};
     trips.forEach((t) => {
-      const nama =
-        t.pramujasa && t.pramujasa !== "-"
-          ? t.pramujasa
-          : t.kasir && t.kasir !== "-"
-            ? t.kasir
-            : t.armada || "Petugas";
+      const rawPj = String(t.pramujasa || "").trim();
+      if (
+        !rawPj ||
+        rawPj === "-" ||
+        rawPj.toUpperCase() === "BELUM_TERDATA" ||
+        rawPj.toUpperCase() === "NULL"
+      ) {
+        return;
+      }
+      const nama = rawPj;
       if (!map[nama]) {
         map[nama] = { nama, penumpang: 0, pendapatan: 0 };
       }
-      map[nama].penumpang += Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
-      map[nama].pendapatan += Number(t.pendapatan || 0);
+      const pnp = Number(t.penumpang_pramujasa || t.penumpang_kasir || 0);
+      const rev = Number(t.pendapatan || 0);
+      map[nama].penumpang += pnp;
+      map[nama].pendapatan += rev;
     });
     const list = Object.values(map);
     return {

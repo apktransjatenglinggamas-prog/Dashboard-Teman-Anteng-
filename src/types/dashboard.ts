@@ -12,7 +12,8 @@ export type AdminPageKey =
   | "data-lostfound"
   | "data-absensi"
   | "perubahan-tugas-form"
-  | "perubahan-tugas-riwayat";
+  | "perubahan-tugas-riwayat"
+  | "lhkt";
 
 export interface AbsensiRecord {
   id_absen?: string;

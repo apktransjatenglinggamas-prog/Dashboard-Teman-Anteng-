@@ -6,6 +6,7 @@ import {
   History,
   LayoutGrid,
   LogOut,
+  Printer,
   Repeat2,
   X,
 } from "lucide-react";
@@ -55,6 +56,12 @@ export const ADMIN_NAV_ITEMS: {
     key: "perubahan-tugas-riwayat",
     label: "Riwayat Pengajuan",
     subtitle: "Daftar riwayat pengajuan tukar tugas dari database DATA_TUKER_ROLE",
+    section: "perubahan-tugas",
+  },
+  {
+    key: "lhkt",
+    label: "LHKT",
+    subtitle: "Lembar Harian Kegiatan Transportasi (Cetak F4 Portrait, Excel & PDF)",
     section: "perubahan-tugas",
   },
 ];
@@ -153,7 +160,12 @@ export function AdminSidebar({
             <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-1">
               {perubahanTugasItems.map((item) => {
                 const active = activePage === item.key;
-                const Icon = item.key === "perubahan-tugas-form" ? FilePlus2 : History;
+                const Icon =
+                  item.key === "perubahan-tugas-form"
+                    ? FilePlus2
+                    : item.key === "perubahan-tugas-riwayat"
+                      ? History
+                      : Printer;
                 return (
                   <button
                     key={item.key}
